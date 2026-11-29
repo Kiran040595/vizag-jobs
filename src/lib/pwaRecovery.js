@@ -1,4 +1,14 @@
 import { registerSW } from 'virtual:pwa-register';
+import {
+  createThrottledSwUpdateChecker,
+  SW_UPDATE_POLL_INTERVAL_MS,
+} from './swUpdateThrottle.js';
+
+export {
+  createThrottledSwUpdateChecker,
+  SW_UPDATE_MIN_INTERVAL_MS,
+  SW_UPDATE_POLL_INTERVAL_MS,
+} from './swUpdateThrottle.js';
 
 const LEGACY_RUNTIME_CACHES = ['supabase-api-cache'];
 
@@ -37,9 +47,9 @@ export const unregisterLegacyServiceWorkers = async () => {
 };
 
 /**
- * Register the Vite PWA service worker and check for updates often.
- * Mobile installed PWAs otherwise keep the old shell until a browser SW refresh
- * window (can be many hours) because they rarely hard-reload.
+ * Register the Vite PWA service worker and check for updates on a throttled cadence.
+ * Mobile installed PWAs still check on resume after idle windows without spamming
+ * /sw.js and /push-handler.js on every tab or focus switch.
  */
 export const registerPwaAutoUpdate = () => {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) {
@@ -55,11 +65,10 @@ export const registerPwaAutoUpdate = () => {
         if (!registration) return;
         window.__vizagJobsSwRegistration = registration;
 
-        const checkForUpdate = () => {
-          registration.update().catch(() => {});
-        };
+        const checkForUpdate = createThrottledSwUpdateChecker(registration);
 
-        // Installed PWAs often resume from background without a full reload.
+        // Installed PWAs often resume from background without a full reload,
+        // but throttle resume checks so tab switching doesn't spam SW assets.
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
             checkForUpdate();
@@ -68,7 +77,7 @@ export const registerPwaAutoUpdate = () => {
         window.addEventListener('focus', checkForUpdate);
 
         // Poll while the app stays open.
-        window.setInterval(checkForUpdate, 15 * 60 * 1000);
+        window.setInterval(checkForUpdate, SW_UPDATE_POLL_INTERVAL_MS);
       },
       onRegisterError(error) {
         console.warn('[PWA] Service worker registration error:', error);

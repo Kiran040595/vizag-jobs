@@ -1,5 +1,11 @@
 # Block aggressive crawlers and scrapers that drain CDN quota
+User-agent: ShapBot
+Disallow: /
+
 User-agent: snapbot
+Disallow: /
+
+User-agent: PerplexityBot
 Disallow: /
 
 User-agent: exasearchbot

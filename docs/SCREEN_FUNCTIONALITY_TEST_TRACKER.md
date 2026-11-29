@@ -1,5 +1,22 @@
 # Screen, functionality and mobile UI tracker
 
+## QA-2026-11-29-ShapBot-Crawler-And-SW-Quota-Hardening
+
+- Scope: Reduce Vercel CDN requests & Fast Data Transfer drain from `ShapBot` and repeated PWA service-worker update polls (`public/robots.txt`, `src/lib/swUpdateThrottle.js`, `src/lib/pwaRecovery.js`, `tests/crawler-and-sw-quota.test.mjs`).
+- Root cause identified:
+  - Vercel Analytics (`Last 30 days`) showed `shapbot` (`ShapBot/0.1.0`, Parallel AI crawler) generated `409K` CDN requests and `30 GB` outgoing Fast Data Transfer, including `13K` hits to `/robots.txt`. `public/robots.txt` previously had a typo (`User-agent: snapbot`) instead of `User-agent: ShapBot`, so `ShapBot` fell through to `User-agent: * / Allow: /`.
+  - `registerPwaAutoUpdate` in `src/lib/pwaRecovery.js` triggered `registration.update()` on every `focus` and `visibilitychange` event without a cooldown, compounding `/sw.js` and `/push-handler.js` requests on tab switches.
+- Changes delivered:
+  - Added `User-agent: ShapBot` (`Disallow: /`) and `User-agent: PerplexityBot` (`Disallow: /`) to `public/robots.txt` while retaining existing blocks (`snapbot`, `/admin`, etc.).
+  - Added `createThrottledSwUpdateChecker` in `src/lib/swUpdateThrottle.js` and wired it in `src/lib/pwaRecovery.js` (`SW_UPDATE_MIN_INTERVAL_MS = 15m` cooldown across focus/visibility events, offline check skip, and `SW_UPDATE_POLL_INTERVAL_MS = 30m` polling interval).
+- Vercel WAF status / blocker:
+  - Read via `vercel-plugin_vercel` (`get_firewall_config`): `configured: false` (default firewall active).
+  - Attempted to add custom WAF rule via `update_firewall_config` (`rules.insert` denying `ShapBot`): failed with `403: forbidden` (`You don't have permission to update the seawall config`), and `vercel` CLI is not installed locally. User dashboard action required to add `User Agent contains ShapBot -> Deny (403)` directly in Vercel Firewall.
+- Verification:
+  - `node --test tests/crawler-and-sw-quota.test.mjs tests/error-reporter.test.mjs tests/hide-admin-login.test.mjs`: 3/3 test suites PASSED.
+  - `npx eslint src/lib/swUpdateThrottle.js src/lib/pwaRecovery.js tests/crawler-and-sw-quota.test.mjs`: 0 errors, 0 warnings.
+  - `npm run build`: compiled cleanly in 11.39s (1,167 sitemap URLs, PWA SW generated).
+
 ## QA-2026-11-27-Hide-Admin-Login-From-Public-UI
 
 - Scope: Security hardening to remove public visibility of the Admin login route (`src/pages/UnifiedLoginPage.jsx`, `public/robots.txt`, `tests/hide-admin-login.test.mjs`).
