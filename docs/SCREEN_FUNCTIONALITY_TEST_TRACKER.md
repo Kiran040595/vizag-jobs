@@ -2020,4 +2020,16 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
 - Verification: `node --test tests/company-career-fetch.test.mjs` (66 passed, 0 failed) and `git diff --check` passed.
 - Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
 
+## QA-2026-11-29-Strict-Vizag-Portals-Batch-Sync
+
+- Live-verified and synced 6 strict Vizag-filtered career portals to Supabase (`is_directory_approved = true`, `is_active_for_scrape = true`, `verified_careers_url` set):
+  - **Credit Saison India** (`https://saison.wd102.myworkdayjobs.com/Credit_Saison_India?q=Visakhapatnam` — 3 active Vizag roles)
+  - **DMart - Avenue Supermarts Ltd** (`https://careers.dmartindia.com/ASL/search/?q=&locationsearch=Visakhapatnam` — 1 active Vizag role)
+  - **Dr. Reddy's Laboratories** (`https://careers.smartrecruiters.com/DrReddysLaboratoriesLimited?search=Visakhapatnam` — 16 active Vizag roles)
+  - **Rotork** (`https://careers.smartrecruiters.com/Rotork1?search=Visakhapatnam` — 1 active Vizag role)
+  - **Radisson Hotel Group** (`https://careers.smartrecruiters.com/RHG?search=Visakhapatnam` — 3 active Vizag roles)
+  - **H&M** (`https://careers.smartrecruiters.com/HMGroup?search=Vishakhapatnam` — 2 active Vizag roles)
+- Left **Varex Imaging** unapproved in DB for now due to Workday HTTP 429 rate-limit during live verification.
+- Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
+
 
