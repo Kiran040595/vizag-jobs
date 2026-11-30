@@ -623,6 +623,12 @@ export const CURATED_COMPANIES = {
   },
 
   // Manufacturing, Industrial, Engineering, Infrastructure
+  'Siemens': {
+    website: 'https://www.siemens.com',
+    careers_url: 'https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Visakhapatnam?listFilterMode=1',
+    category: 'Mechanical Engineering',
+    is_active_for_scrape: true,
+  },
   'Rotork': {
     website: 'https://www.rotork.com',
     careers_url: 'https://careers.smartrecruiters.com/Rotork1?search=Visakhapatnam',

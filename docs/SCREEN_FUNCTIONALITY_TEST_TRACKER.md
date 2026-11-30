@@ -2032,4 +2032,22 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
 - Left **Varex Imaging** unapproved in DB for now due to Workday HTTP 429 rate-limit during live verification.
 - Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
 
+## QA-2026-11-30-Siemens-Live-Sync
+
+- Inspected 10 unapproved companies from Supabase (prioritizing IT & Software and major Vizag employers):
+  - **Verified & approved**: **Siemens** (`377a6639-aee6-4a38-95f0-a96fd23e06d1`, `https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Visakhapatnam?listFilterMode=1` — 5 active exact Visakhapatnam roles posted `24-Nov-2026`: *Disponent – Maintenance Planner* `530380`, *Quality Manager* `530379`, *System Engineer (Trouble Shooter/ Component Specialist)* `530381`, *Production Manager (Shift-In charge)* `530383`, *Logistic Supervisor* `530382`; `Siemens Limited`, 3,475–5,586-character cleaned descriptions, excluding non-Vizag roles). Synced via two-step PATCH (`verified_careers_url`, `is_directory_approved = true`, `is_active_for_scrape = true`) and verified anon REST visibility (`count=1`, `approved=True`, `match=True`).
+  - **Inspected and kept unapproved (no durable, verified active server-fetchable Vizag vacancy feed)**:
+    - **DBS Bank**: Workday `dbs.wd3.myworkdayjobs.com/DBS_Careers` (`searchText: "Vizag"`) returned 4 roles in `MVP Colony, Vizag` on initial request, then hit Cloudflare HTTP 429 rate-limit (`cf-mitigated: challenge`) on repeat checks.
+    - **Inspiredge IT Solutions**: Stored DB URL (`www.inspiredgeitsolutions.com/careers`) failed DNS; real site (`inspiredgeit.com/jobs/?selected_location=visakhapatnam`) exposes 15 Visakhapatnam listings on WordPress Simple Job Board, all marked `Posted 3 years ago` (stale feed; `inspiredge.kekahire.com` failed DNS).
+    - **Epam Systems**: `www.epam.com/careers/job-listings` returned HTTP 403 bot/WAF block.
+    - **Maple Software**: Stored URL (`www.maplesoftware.com/careers`) redirected to HugeDomains (HTTP 403); real domain (`www.maple-software.com`) returned HTTP 404 on `/careers`.
+    - **ABB**: Official Phenom portal (`careers.abb`) returned `totalHits: 0` for `Visakhapatnam` and `Vizag`.
+    - **Alstom Transportation**: Official SuccessFactors portal (`jobsearch.alstom.com`) returned 0 Visakhapatnam/Vizag roles.
+    - **KPMG Assurance and Consulting Services LLP**: Official Oracle Cloud portals (`ejgk.fa.em2.oraclecloud.com`, `CX_3` & `CX_3001`) returned `TotalJobsCount: 0` for `Visakhapatnam` and `Vizag`.
+    - **Phonepe**: `www.phonepe.com/careers/job-openings/` returned static Gatsby shell with `hasVizag: false`.
+    - **Flipkart**: `www.flipkartcareers.com` links to TurboHire SPA whose API returned `401 Authorization has been denied`.
+- Added native Siemens Avature extractor in [`supabase/functions/fetch-external-jobs/company-careers.ts`](file:///d:/School%20Project/VIzagJobs/supabase/functions/fetch-external-jobs/company-careers.ts), unit test in [`tests/company-career-fetch.test.mjs`](file:///d:/School%20Project/VIzagJobs/tests/company-career-fetch.test.mjs), defaults in [`src/services/adminCompanies.js`](file:///d:/School%20Project/VIzagJobs/src/services/adminCompanies.js) and [`scripts/lib/curated-companies.mjs`](file:///d:/School%20Project/VIzagJobs/scripts/lib/curated-companies.mjs), migration [`supabase/migrations/20261130031616_verified_siemens_vizag_careers.sql`](file:///d:/School%20Project/VIzagJobs/supabase/migrations/20261130031616_verified_siemens_vizag_careers.sql), and QA evidence in [`docs/qa/2026-11-01/company-career-verification.md`](file:///d:/School%20Project/VIzagJobs/docs/qa/2026-11-01/company-career-verification.md).
+- Verification: `node --test tests/company-career-fetch.test.mjs` (67 passed, 0 failed) and `git diff --check` passed.
+- Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
+
 

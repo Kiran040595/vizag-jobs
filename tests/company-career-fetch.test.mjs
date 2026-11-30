@@ -1503,3 +1503,49 @@ test('Phenom official careers portal retains active exact Visakhapatnam roles an
     assert.match(result.structuredJobs[0].description, /Provide expert technical support/);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('Siemens official Avature portal retains exact Visakhapatnam roles and excludes non-Vizag roles', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('/SearchJobs/Visakhapatnam')) {
+      return new Response(`
+        <article class="article article--result">
+          <a class="link" href="https://jobs.siemens.com/en_US/externaljobs/JobDetail/530380">Disponent – Maintenance Planner</a>
+        </article>
+        <article class="article article--result">
+          <a class="link" href="https://jobs.siemens.com/en_US/externaljobs/JobDetail/999001">Bengaluru Mobility Engineer</a>
+        </article>
+      `);
+    }
+    const isVizag = url.endsWith('/530380');
+    const detailField = (label, value) => `<div class="article__content__view__field "><div class="article__content__view__field__label">${label}</div><div class="article__content__view__field__value">${value}</div></div>`;
+    return new Response(`
+      <meta property="og:title" content="${isVizag ? 'Disponent – Maintenance Planner' : 'Bengaluru Mobility Engineer'}" />
+      ${detailField('Job ID', isVizag ? '530380' : '999001')}
+      ${detailField('Company', 'Siemens Limited')}
+      ${detailField('Field of work', 'Customer Services')}
+      ${detailField('Experience level', 'Experienced Professional')}
+      ${detailField('Job type', 'Full-time')}
+      ${detailField('Work mode', 'Office/Site only')}
+      ${detailField('Location(s)', `<ul class="list"><li class="list__item">${isVizag ? 'Visakhapatnam - Andhra Pradesh - India' : 'Bengaluru - Karnataka - India'}</li></ul>`)}
+      <div class="article__content__view__field tf_replaceFieldVideoTokens"><div class="article__content__view__field__value"><p>Lead fleet maintenance planning, track allocation, and rolling stock service readiness for Siemens Mobility depot operations in Visakhapatnam.</p></div></div>
+    `);
+  };
+  try {
+    assert.equal(
+      resolveCanonicalCareerPortalUrl('https://www.siemens.com/careers', 'Siemens'),
+      VERIFIED_VIZAG_PORTALS.siemens,
+    );
+    const result = await scrapeVerifiedVizagPortal(VERIFIED_VIZAG_PORTALS.siemens, 'Siemens');
+    assert.equal(result.count, 1);
+    assert.equal(result.structuredJobs[0].title, 'Disponent – Maintenance Planner');
+    assert.equal(result.structuredJobs[0].location, 'Visakhapatnam, Andhra Pradesh, India');
+    assert.equal(result.structuredJobs[0].job_type, 'Full-Time');
+    assert.equal(result.structuredJobs[0].work_mode, 'On-site');
+    assert.equal(result.structuredJobs[0].category, 'Customer Services');
+    assert.equal(result.structuredJobs[0].experience, 'Experienced Professional');
+    assert.equal(result.structuredJobs[0].apply_link, 'https://jobs.siemens.com/en_US/externaljobs/JobDetail/530380');
+    assert.match(result.structuredJobs[0].description, /Lead fleet maintenance planning/);
+  } finally { globalThis.fetch = originalFetch; }
+});

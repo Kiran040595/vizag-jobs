@@ -73,6 +73,8 @@ export const VERIFIED_VIZAG_PORTALS: Record<string, string> = {
   'pbl transport corporation private limited': 'https://jobs.pbltransport.co.in/jobs/Careers',
   phenom: 'https://careers.phenom.com/global/en/search-results?keywords=Visakhapatnam',
   'phenom people': 'https://careers.phenom.com/global/en/search-results?keywords=Visakhapatnam',
+  siemens: 'https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Visakhapatnam?listFilterMode=1',
+  'siemens limited': 'https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Visakhapatnam?listFilterMode=1',
 };
 
 function decodeHtmlEntities(text: string): string {
@@ -230,7 +232,93 @@ export async function scrapeVerifiedVizagPortal(url: string, company: string) {
   const sriTech = ['sritechsolutions.com', 'www.sritechsolutions.com'].includes(host) && parsedUrl.pathname.startsWith('/job-openings');
   const infinite = host === 'sjobs.brassring.com' && parsedUrl.searchParams.get('partnerid') === '26656' && parsedUrl.searchParams.get('siteid') === '5008';
   const pblTransport = host === 'jobs.pbltransport.co.in' && parsedUrl.pathname === '/jobs/Careers';
-  if (!successFactors && !wns && !fluentgrid && !idfc && !phenom && !marriott && !accor && !amazon && !hm && !celestinfo && !xtglobal && !sailsSoftware && !miracle && !innocito && !paytm && !radisson && !wipro && !concentrix && !cushman && !creditSaison && !growww && !dmart && !drReddy && !medfar && !rotork && !varex && !inventrax && !sriTech && !infinite && !pblTransport) return null;
+  const siemens = host === 'jobs.siemens.com' && parsedUrl.pathname === '/en_US/externaljobs/SearchJobs/Visakhapatnam';
+  if (!successFactors && !wns && !fluentgrid && !idfc && !phenom && !marriott && !accor && !amazon && !hm && !celestinfo && !xtglobal && !sailsSoftware && !miracle && !innocito && !paytm && !radisson && !wipro && !concentrix && !cushman && !creditSaison && !growww && !dmart && !drReddy && !medfar && !rotork && !varex && !inventrax && !sriTech && !infinite && !pblTransport && !siemens) return null;
+  if (siemens) {
+    const listing = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!listing.ok) throw new Error(`Official careers search returned ${listing.status}`);
+    const html = await listing.text();
+    const detailUrls = [...new Set(
+      [...html.matchAll(/href=["']((?:https:\/\/jobs\.siemens\.com)?\/en_US\/externaljobs\/JobDetail\/(\d+))["']/gi)]
+        .map((match) => `https://jobs.siemens.com/en_US/externaljobs/JobDetail/${match[2]}`),
+    )];
+    const jobs: ExtractedCompanyCareerJob[] = [];
+    for (let i = 0; i < detailUrls.length; i += 5) {
+      const batch = await Promise.all(detailUrls.slice(i, i + 5).map(async (apply_link) => {
+        try {
+          const jobId = apply_link.split('/').pop() || '';
+          const response = await fetch(apply_link, {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+            signal: AbortSignal.timeout(15000),
+          });
+          if (!response.ok) return null;
+          const detail = await response.text();
+          const fields = new Map<string, string>();
+          let descHtml = '';
+          for (const m of detail.matchAll(/<div class=["']article__content__view__field([^"']*)["'][^>]*>\s*(?:<div class=["']article__content__view__field__label["'][^>]*>\s*([\s\S]*?)\s*<\/div>\s*)?<div class=["']article__content__view__field__value["'][^>]*>([\s\S]*?)<\/div>\s*<\/div>/gi)) {
+            const cls = (m[1] || '').trim();
+            const label = decodeHtmlEntities((m[2] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).toLowerCase();
+            const valueHtml = m[3] || '';
+            if (cls.includes('tf_replaceFieldVideoTokens')) {
+              descHtml = valueHtml;
+              continue;
+            }
+            if (label) {
+              fields.set(label, valueHtml);
+            }
+          }
+          const fieldText = (name: string) =>
+            decodeHtmlEntities((fields.get(name) || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+          const parsedId = fieldText('job id');
+          if (parsedId && parsedId !== jobId) return null;
+          const employer = fieldText('company');
+          if (employer && !/^siemens\b/i.test(employer)) return null;
+          const locationText = fieldText('location(s)');
+          if (!/\b(visakhapatnam|vishakhapatnam|vizag)\b/i.test(locationText) || /\bindia\b/i.test(locationText) === false) return null;
+          const rawTitle = detail.match(/<meta\b[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i)?.[1]
+            || detail.match(/<h[12]\b[^>]*>([\s\S]*?)<\/h[12]>/i)?.[1]
+            || '';
+          const title = decodeHtmlEntities(rawTitle.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+          const description = htmlToCleanMarkdown(descHtml, apply_link).slice(0, 20000);
+          if (!title || description.length < 80) return null;
+          const rawJobType = fieldText('job type');
+          const job_type = /part[- ]?time/i.test(rawJobType)
+            ? 'Part-Time'
+            : /intern/i.test(rawJobType)
+              ? 'Internship'
+              : /contract/i.test(rawJobType)
+                ? 'Contract'
+                : 'Full-Time';
+          const rawWorkMode = fieldText('work mode');
+          const work_mode = /remote/i.test(rawWorkMode)
+            ? 'Remote'
+            : /hybrid/i.test(rawWorkMode)
+              ? 'Hybrid'
+              : rawWorkMode
+                ? 'On-site'
+                : undefined;
+          return {
+            title,
+            company,
+            location: 'Visakhapatnam, Andhra Pradesh, India',
+            category: fieldText('field of work') || undefined,
+            job_type,
+            work_mode,
+            experience: fieldText('experience level') || undefined,
+            description,
+            apply_link,
+          } as ExtractedCompanyCareerJob;
+        } catch {
+          return null;
+        }
+      }));
+      jobs.push(...batch.filter((job): job is ExtractedCompanyCareerJob => job !== null));
+    }
+    return { content: JSON.stringify({ jobs }), structuredJobs: jobs, count: jobs.length, resolvedUrl: url, source: 'direct_portal' as const };
+  }
   if (infinite) {
     const search = await fetch('https://sjobs.brassring.com/TGNewUI/Search/Ajax/ProcessSortAndShowMoreJobs', {
       method: 'POST',
@@ -1386,6 +1474,15 @@ export function resolveCanonicalCareerPortalUrl(rawUrl: string, companyName = ''
     lowerUrl.includes('careers.phenompeople.com')
   ) {
     return VERIFIED_VIZAG_PORTALS.phenom;
+  }
+
+  if (
+    lowerName === 'siemens' ||
+    lowerName === 'siemens limited' ||
+    lowerUrl.includes('siemens.com/careers') ||
+    lowerUrl.includes('jobs.siemens.com')
+  ) {
+    return VERIFIED_VIZAG_PORTALS.siemens;
   }
 
   return trimmed;

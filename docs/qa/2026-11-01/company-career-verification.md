@@ -39,6 +39,7 @@ prove the authenticated browser fetch → SEO → publish journey.
 | Infinite Computer Solutions | https://sjobs.brassring.com/TGNewUI/Search/Home/Home?partnerid=26656&siteid=5008#keyWord=Visakhapatnam | Infinite Computer Solutions official BrassRing ATS (`partnerid=26656`, `siteid=5008`). On 2026-11-25, live BrassRing search API and detail `preLoadJSON` check returned 1 active exact-city Visakhapatnam role (*Senior Network Engineer*, `53868BR`, `jobid=60458`, updated `22-Nov-2026`, 2,209-character cleaned description) while excluding 49+ non-Vizag global roles. |
 | PBL Transport Corporation | https://jobs.pbltransport.co.in/jobs/Careers | Official PBL Transport Corporation Zoho Recruit portal. On 2026-11-25, direct server extraction returned 44 published postings; native extraction retained 21 exact-city Visakhapatnam roles (`Publish: true`, minimum 842-character cleaned descriptions, experience/salary fields, and direct Zoho Recruit detail links) while rejecting 23 non-Vizag roles (Hyderabad, Chennai, Odisha, Kolkata, Pune, Thane, Surat, Anakapalle, and pan-India). |
 | Phenom | https://careers.phenom.com/global/en/search-results?keywords=Visakhapatnam | Official Phenom People careers portal. On 2026-11-28, live server extraction returned `totalHits=1`, extracting 1 active exact-city Visakhapatnam role (*Technical Support Engineer - IX*, `P-104741`, `Phenom People Pvt Ltd`, `India`, `Full-Time`, `Customer Support`, 17 skills, 4,028-character cleaned description, and direct job URL) while excluding non-Vizag postings (e.g. 26 Hyderabad results) and expired postings. |
+| Siemens | https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Visakhapatnam?listFilterMode=1 | Official Siemens Avature careers portal. On 2026-11-30, live server extraction returned 5 active exact-city Visakhapatnam roles posted `24-Nov-2026` (`530380` *Disponent – Maintenance Planner*, `530379` *Quality Manager*, `530381` *System Engineer (Trouble Shooter/ Component Specialist)*, `530383` *Production Manager (Shift-In charge)*, `530382` *Logistic Supervisor*), all verifying `Company: Siemens Limited`, `Location(s): Visakhapatnam - Andhra Pradesh - India`, `Full-Time`, `On-site`, `Customer Services`, 3,475–5,586-character cleaned descriptions, and direct `JobDetail` URLs while excluding non-Vizag postings. |
 
 Fluentgrid vacancies are available in Vizag, but some offer a choice of Vizag or
 Vijayawada. They are not exclusively single-city roles; the public location is
@@ -120,3 +121,20 @@ publication was performed during these read-only source checks.
     - **Laurus Labs**: `lauruslabs.com/careers` and `/careers.php` returned HTTP 404; homepage exposes no public ATS vacancy feed.
 - Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
 - Verification: `node --test tests/company-career-fetch.test.mjs` (66 passed, 0 failed) and `git diff --check` passed.
+
+## QA-2026-11-30-Siemens-Verified-Careers
+
+- Inspected 10 unapproved IT & Software and major Vizag employers in Supabase:
+  - **Verified & approved**: **Siemens** (`377a6639-aee6-4a38-95f0-a96fd23e06d1`, `https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Visakhapatnam?listFilterMode=1`, 5 active exact-city Visakhapatnam roles posted `24-Nov-2026`: `530380` *Disponent – Maintenance Planner*, `530379` *Quality Manager*, `530381` *System Engineer (Trouble Shooter/ Component Specialist)*, `530383` *Production Manager (Shift-In charge)*, `530382` *Logistic Supervisor*; `Company: Siemens Limited`, `Location(s): Visakhapatnam - Andhra Pradesh - India`, 3,475–5,586-character cleaned descriptions, excluding non-Vizag roles). Synced via two-step PATCH (`verified_careers_url`, `is_directory_approved = true`, `is_active_for_scrape = true`) and verified anon REST visibility.
+  - **Inspected and kept unapproved**:
+    - **DBS Bank**: `dbs.wd3.myworkdayjobs.com/wday/cxs/dbs/DBS_Careers/jobs` (`searchText: "Vizag"`) returned `total: 4` (`MVP Colony, Vizag`), then hit Cloudflare HTTP 429 rate-limit (`cf-mitigated: challenge`) on repeat checks.
+    - **Inspiredge IT Solutions**: Stored DB URL (`www.inspiredgeitsolutions.com/careers`) failed DNS; real site (`inspiredgeit.com/jobs/?selected_location=visakhapatnam`) exposes 15 Visakhapatnam listings on WordPress Simple Job Board, all showing `Posted 3 years ago` (stale feed; `inspiredge.kekahire.com` failed DNS).
+    - **Epam Systems**: `www.epam.com/careers/job-listings` returned HTTP 403 bot/WAF block.
+    - **Maple Software**: Stored URL (`www.maplesoftware.com/careers`) redirected to HugeDomains (HTTP 403); real domain (`www.maple-software.com`) returned HTTP 404 on `/careers`.
+    - **ABB**: Official Phenom portal (`careers.abb/global/en/search-results`) returned `totalHits: 0` for `Visakhapatnam` and `Vizag`.
+    - **Alstom Transportation**: Official SuccessFactors portal (`jobsearch.alstom.com`) returned 0 Visakhapatnam/Vizag roles.
+    - **KPMG Assurance and Consulting Services LLP**: Official Oracle Cloud Recruiting (`ejgk.fa.em2.oraclecloud.com`, `CX_3` & `CX_3001`) returned `TotalJobsCount: 0` for `Visakhapatnam` and `Vizag`.
+    - **Phonepe**: `www.phonepe.com/careers/job-openings/` returned static Gatsby shell with `hasVizag: false`.
+    - **Flipkart**: `www.flipkartcareers.com` links to TurboHire SPA (`flipkart.turbohire.co`) whose API returned `401 Authorization has been denied`.
+- Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
+- Verification: `node --test tests/company-career-fetch.test.mjs` (67 passed, 0 failed) and `git diff --check` passed.
