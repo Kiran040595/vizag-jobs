@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
@@ -15,8 +15,14 @@ import {
 } from '../../lib/applicationStatus';
 import { mapStudentProfileRow } from '../../lib/adminStudentProfile';
 import { mergeApplicationsWithApplyClicks } from '../../lib/applyClickExport';
+import {
+  buildCopyApplicantsNotice,
+  mergeStudentProfilesIntoCandidates,
+  normalizeApplicantsForAssignment,
+} from '../../lib/copyJobApplicants';
 import { buildInterviewWhatsAppPassUrl } from '../../lib/whatsappContact';
 import ApplicationExportDialog from '../jobApplications/ApplicationExportDialog';
+import AssignCandidatesDialog from './AssignCandidatesDialog';
 import PhoneDialLink from '../PhoneDialLink';
 import WhatsAppContactLink from '../WhatsAppContactLink';
 import LoadingSpinner from '../LoadingSpinner';
@@ -137,18 +143,20 @@ const LockIcon = () => (
   </svg>
 );
 
-
-
 export default function JobApplicantsModal({
   jobId,
   jobTitle = 'Job',
   companyName = '',
   isOpen = false,
   onClose,
+  onCopied,
 }) {
   const [applicants, setApplicants] = useState([]);
+  const [rawProfileMap, setRawProfileMap] = useState(() => new Map());
   const [exportRows, setExportRows] = useState([]);
   const [exportOpen, setExportOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copyNotice, setCopyNotice] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [openingResumeId, setOpeningResumeId] = useState(null);
@@ -157,7 +165,7 @@ export default function JobApplicantsModal({
     if (!isOpen) return undefined;
 
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape' && onClose) {
+      if (event.key === 'Escape' && !exportOpen && !copyOpen && onClose) {
         onClose();
       }
     };
@@ -170,7 +178,7 @@ export default function JobApplicantsModal({
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = originalOverflow;
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, exportOpen, copyOpen, onClose]);
 
   useEffect(() => {
     if (!isOpen || !jobId) return undefined;
@@ -178,6 +186,7 @@ export default function JobApplicantsModal({
     let ignore = false;
     setIsLoading(true);
     setError('');
+    setCopyNotice(null);
 
     const loadApplicants = async () => {
       try {
@@ -205,6 +214,7 @@ export default function JobApplicantsModal({
           const live = mappedProfiles.get(app.studentUserId);
           return {
             id: app.id,
+            studentUserId: app.studentUserId || null,
             isExternal: false,
             fullName: snapshot.fullName || live?.fullName || 'Student Applicant',
             phone: snapshot.phone || live?.phone || '',
@@ -238,6 +248,7 @@ export default function JobApplicantsModal({
             const isRegistered = Boolean(click.user_id);
             return {
               id: click.id,
+              studentUserId: click.user_id || null,
               isExternal: true,
               fullName: live?.fullName || (isRegistered ? 'Registered Student' : 'External Visitor'),
               phone: live?.phone || '',
@@ -266,6 +277,7 @@ export default function JobApplicantsModal({
 
         if (!ignore) {
           setApplicants(combined);
+          setRawProfileMap(profileMap);
           setExportRows(excelRows);
         }
       } catch (err) {
@@ -285,6 +297,14 @@ export default function JobApplicantsModal({
       ignore = true;
     };
   }, [isOpen, jobId]);
+
+  const copyData = useMemo(() => {
+    const normalized = normalizeApplicantsForAssignment(applicants);
+    return {
+      candidates: mergeStudentProfilesIntoCandidates(normalized.candidates, rawProfileMap),
+      stats: normalized.stats,
+    };
+  }, [applicants, rawProfileMap]);
 
   if (!isOpen) return null;
 
@@ -310,7 +330,7 @@ export default function JobApplicantsModal({
     <>
     <div
       className="fixed inset-0 z-[70] [&_button]:min-h-11 [&_input]:text-base [&_select]:text-base [&_select]:min-h-11 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-xs sm:p-4"
-      onClick={exportOpen ? undefined : onClose}
+      onClick={exportOpen || copyOpen ? undefined : onClose}
       role="presentation"
     >
       <div
@@ -386,14 +406,38 @@ export default function JobApplicantsModal({
             </div>
           ) : (
             <div className="space-y-4">
+              {copyNotice ? (
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-900"
+                >
+                  <span>{copyNotice.message}</span>
+                  {copyNotice.targetJobId ? (
+                    <Link
+                      to={`/admin/jobs/${copyNotice.targetJobId}/applications?tab=suitable`}
+                      className="inline-flex min-h-9 items-center rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      View target job →
+                    </Link>
+                  ) : null}
+                </div>
+              ) : null}
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   {applicants.length} {applicants.length === 1 ? 'Applicant / Click' : 'Applicants / Clicks'}
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
                     Admin View
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => setCopyOpen(true)}
+                    className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-950 shadow-2xs transition hover:bg-amber-100"
+                  >
+                    🌟 Copy to Job ({copyData.candidates.length})
+                  </button>
                   <button
                     type="button"
                     onClick={() => setExportOpen(true)}
@@ -605,6 +649,15 @@ export default function JobApplicantsModal({
             Open full application management page →
           </Link>
           <div className="flex flex-wrap items-center gap-2">
+            {!isLoading && !error && applicants.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setCopyOpen(true)}
+                className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-950 shadow-2xs transition hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-300"
+              >
+                🌟 Copy to Another Job
+              </button>
+            ) : null}
             {exportRows.length > 0 ? (
               <button
                 type="button"
@@ -630,6 +683,24 @@ export default function JobApplicantsModal({
         onClose={() => setExportOpen(false)}
         applications={exportRows}
         job={{ id: jobId, title: jobTitle, company: companyName }}
+      />
+      <AssignCandidatesDialog
+        open={copyOpen}
+        onClose={() => setCopyOpen(false)}
+        sourceJob={{ id: jobId, title: jobTitle, company: companyName }}
+        excludeJobId={jobId}
+        candidates={copyData.candidates}
+        skippedSummary={copyData.stats}
+        onAssigned={({ count, jobId: targetJobId, jobTitle: targetJobTitle, company }) => {
+          const message = buildCopyApplicantsNotice({
+            count,
+            sourceJobTitle: jobTitle,
+            targetJobTitle,
+            targetCompany: company,
+          });
+          setCopyNotice({ message, targetJobId, targetJobTitle });
+          onCopied?.({ count, jobId: targetJobId, jobTitle: targetJobTitle, company, message });
+        }}
       />
     </>
   );

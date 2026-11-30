@@ -2,6 +2,13 @@ import { isSupabaseConfigured, supabase } from '../lib/supabaseClient.js';
 import { normalizeApplicationStatus } from '../lib/applicationStatus.js';
 import { enrichQuickCandidate } from '../lib/quickApply.js';
 import { notifyApplicationStatusChange } from '../lib/applicationPushNotify.js';
+import {
+  mergeCandidatePools,
+  mergeStudentProfilesIntoCandidates,
+  normalizeApplicantsForAssignment,
+} from '../lib/copyJobApplicants.js';
+import { fetchJobCandidates } from './jobCandidatesQuery.js';
+import { fetchStudentProfileRowsByUserIds } from './jobApplyClicks.js';
 
 export const buildCandidateSnapshot = (student) => {
   if (!student) return {};
@@ -86,7 +93,7 @@ export const assignCandidatesToJob = async ({
   // Create a lookup for candidate profiles by userId
   const profileMap = new Map();
   for (const profile of candidateProfiles) {
-    const id = profile.userId || profile.user_id;
+    const id = profile.userId || profile.user_id || profile.studentUserId;
     if (id) {
       profileMap.set(id, profile);
     }
@@ -325,4 +332,65 @@ export const fetchEmployerSuitableProfileCounts = async (jobIds = []) => {
   }
 
   return { byJobId, totalCount };
+};
+
+/**
+ * Loads all copyable applicants (direct applications + registered external apply clicks)
+ * and previously assigned suitable profiles for a source job, enriched with live
+ * `student_profiles` fields so they can be assigned to another job.
+ *
+ * @param {string} jobId
+ * @param {{ includeExternalClicks?: boolean, includeWithdrawn?: boolean }} [options]
+ */
+export const fetchJobApplicantsForCopy = async (
+  jobId,
+  { includeExternalClicks = true, includeWithdrawn = false } = {},
+) => {
+  if (!isSupabaseConfigured || !supabase || !jobId) {
+    throw new Error('Source job is required.');
+  }
+
+  const [directRows, suitableRows] = await Promise.all([
+    fetchJobCandidates(jobId),
+    fetchJobSuitableProfiles(jobId).catch(() => []),
+  ]);
+
+  const directNormalized = normalizeApplicantsForAssignment(directRows, {
+    includeExternalClicks,
+    includeWithdrawn,
+  });
+  const suitableNormalized = normalizeApplicantsForAssignment(suitableRows, {
+    includeExternalClicks: false,
+    includeWithdrawn: true,
+  });
+
+  const allUserIds = Array.from(
+    new Set([
+      ...directNormalized.candidates.map((c) => c.userId),
+      ...suitableNormalized.candidates.map((c) => c.userId),
+    ].filter(Boolean)),
+  );
+
+  const profileMap = await fetchStudentProfileRowsByUserIds(allUserIds);
+
+  const directCandidates = mergeStudentProfilesIntoCandidates(
+    directNormalized.candidates,
+    profileMap,
+  );
+  const suitableCandidates = mergeStudentProfilesIntoCandidates(
+    suitableNormalized.candidates,
+    profileMap,
+  );
+
+  return {
+    direct: {
+      candidates: directCandidates,
+      stats: directNormalized.stats,
+    },
+    suitable: {
+      candidates: suitableCandidates,
+      stats: suitableNormalized.stats,
+    },
+    combinedCandidates: mergeCandidatePools(directCandidates, suitableCandidates),
+  };
 };

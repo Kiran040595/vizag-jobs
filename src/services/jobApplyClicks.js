@@ -45,12 +45,20 @@ export const fetchStudentProfileRowsByUserIds = async (userIds = []) => {
   }
 
   try {
-    const { data, error } = await supabase.from('student_profiles').select('*').in('user_id', ids);
-    if (error) {
-      console.warn('Could not fetch student profiles:', error.message);
-      return new Map();
+    const profileMap = new Map();
+    const BATCH_SIZE = 200;
+    for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+      const chunk = ids.slice(i, i + BATCH_SIZE);
+      const { data, error } = await supabase.from('student_profiles').select('*').in('user_id', chunk);
+      if (error) {
+        console.warn('Could not fetch student profiles:', error.message);
+        continue;
+      }
+      for (const row of Array.isArray(data) ? data : []) {
+        profileMap.set(row.user_id, row);
+      }
     }
-    return new Map((Array.isArray(data) ? data : []).map((row) => [row.user_id, row]));
+    return profileMap;
   } catch (error) {
     console.warn('Could not fetch student profiles:', error);
     return new Map();
@@ -80,4 +88,3 @@ export const fetchJobApplyClicks = async (jobId) => {
     return [];
   }
 };
-

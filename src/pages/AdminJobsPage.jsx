@@ -1,8 +1,9 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import SEO from '../components/SEO';
 import LoadingSpinner from '../components/LoadingSpinner';
 import AdminShell from '../components/admin/AdminShell';
+import AssignCandidatesDialog from '../components/admin/AssignCandidatesDialog';
 import { useAdminAuth } from '../hooks/useAdminAuth';
 import {
   approveAdminJob,
@@ -21,6 +22,8 @@ import {
 import { isJobExpired } from '../lib/jobPostingSchema';
 import { fetchAdminEmployerProfiles } from '../services/adminEmployers';
 import { fetchJobApplicationCounts } from '../services/jobApplications';
+import { fetchJobApplicantsForCopy } from '../services/jobSuitableProfiles';
+import { buildCopyApplicantsNotice } from '../lib/copyJobApplicants';
 import {
   formatApplicationCountNoun,
   formatUniqueApplyClickNoun,
@@ -114,6 +117,9 @@ export default function AdminJobsPage({ scope = 'employer' }) {
   const [modalJob, setModalJob] = useState(null);
   const [linkingJob, setLinkingJob] = useState(null);
   const [posterJob, setPosterJob] = useState(null);
+  const [copySourceState, setCopySourceState] = useState(null);
+  const [copyLoadingJobId, setCopyLoadingJobId] = useState('');
+  const [copiedTargetLink, setCopiedTargetLink] = useState(null);
 
   useEffect(() => {
     let ignore = false;
@@ -500,6 +506,40 @@ export default function AdminJobsPage({ scope = 'employer' }) {
     }
   };
 
+  const handleOpenCopyApplicants = async (job) => {
+    if (!job?.id) return;
+    setCopyLoadingJobId(job.id);
+    setLoadError('');
+    setNotice('');
+    setCopiedTargetLink(null);
+
+    try {
+      const payload = await fetchJobApplicantsForCopy(job.id);
+      const useSuitableAsPrimary =
+        payload.direct.candidates.length === 0 && payload.suitable.candidates.length > 0;
+
+      setCopySourceState({
+        job,
+        candidates: useSuitableAsPrimary
+          ? payload.suitable.candidates
+          : payload.direct.candidates,
+        skippedSummary: useSuitableAsPrimary
+          ? payload.suitable.stats
+          : payload.direct.stats,
+        suitablePool:
+          !useSuitableAsPrimary && payload.suitable.candidates.length > 0
+            ? payload.suitable
+            : null,
+      });
+    } catch (error) {
+      setLoadError(
+        error instanceof Error ? error.message : 'Could not load applicants to copy.',
+      );
+    } finally {
+      setCopyLoadingJobId('');
+    }
+  };
+
   return (
     <AdminShell
       title={isAdminScope ? 'Admin jobs' : 'Employer submissions'}
@@ -630,7 +670,20 @@ export default function AdminJobsPage({ scope = 'employer' }) {
         ) : null}
 
         {notice ? (
-          <p className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</p>
+          <div
+            role="status"
+            className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
+          >
+            <span>{notice}</span>
+            {copiedTargetLink?.jobId ? (
+              <Link
+                to={`/admin/jobs/${copiedTargetLink.jobId}/applications?tab=suitable`}
+                className="inline-flex min-h-9 items-center rounded-xl border border-emerald-300 bg-white px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+              >
+                View on {copiedTargetLink.jobTitle || 'target job'} →
+              </Link>
+            ) : null}
+          </div>
         ) : null}
 
         {isLoading ? (
@@ -797,6 +850,19 @@ export default function AdminJobsPage({ scope = 'employer' }) {
                           className="rounded-2xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
                         >
                           Applications ({resolveOnPlatformApplicationCount(job, applicationCounts)})
+                        </button>
+                      ) : null}
+                      {job.apply_mode === 'internal' ||
+                      resolveOnPlatformApplicationCount(job, applicationCounts) > 0 ||
+                      jobApplyClickCount(job) > 0 ? (
+                        <button
+                          type="button"
+                          disabled={isBusy || copyLoadingJobId === job.id}
+                          onClick={() => handleOpenCopyApplicants(job)}
+                          className="rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-950 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                          title="Copy all applicants of this job to another job as Suitable Profiles"
+                        >
+                          {copyLoadingJobId === job.id ? 'Loading…' : '🌟 Copy Applicants'}
                         </button>
                       ) : null}
                       <button
@@ -968,6 +1034,37 @@ export default function AdminJobsPage({ scope = 'employer' }) {
           companyName={modalJob.company}
           isOpen={Boolean(modalJob)}
           onClose={() => setModalJob(null)}
+          onCopied={({ jobId: targetJobId, jobTitle: targetJobTitle, message }) => {
+            setNotice(message);
+            setCopiedTargetLink({ jobId: targetJobId, jobTitle: targetJobTitle });
+          }}
+        />
+      ) : null}
+
+      {copySourceState ? (
+        <AssignCandidatesDialog
+          open={Boolean(copySourceState)}
+          onClose={() => setCopySourceState(null)}
+          sourceJob={{
+            id: copySourceState.job.id,
+            title: copySourceState.job.title,
+            company: copySourceState.job.company,
+          }}
+          excludeJobId={copySourceState.job.id}
+          candidates={copySourceState.candidates}
+          suitablePool={copySourceState.suitablePool}
+          skippedSummary={copySourceState.skippedSummary}
+          onAssigned={({ count, jobId: targetJobId, jobTitle: targetJobTitle, company }) => {
+            setNotice(
+              buildCopyApplicantsNotice({
+                count,
+                sourceJobTitle: copySourceState.job.title,
+                targetJobTitle,
+                targetCompany: company,
+              }),
+            );
+            setCopiedTargetLink({ jobId: targetJobId, jobTitle: targetJobTitle });
+          }}
         />
       ) : null}
 
