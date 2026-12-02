@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getRuleTargetStatus, matchAutoFixRule } from '../scripts/bugs-queue.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const migrationPath = path.join(repoRoot, 'supabase/migrations/20261015120000_create_site_error_logs.sql');
@@ -37,5 +38,34 @@ assert.equal(typeof pkg.scripts['bugs:auto-fix'], 'string', 'package.json must c
 // 4. api/report-error.js writes to site_error_logs with status
 const apiHandler = readFileSync(apiHandlerPath, 'utf8');
 assert.match(apiHandler, /status:\s*(?:\(test\s*\|\|\s*isNoiseReport\)|test\s*\|\|\s*isNoiseReport|test)\s*\?\s*'ignored'\s*:\s*'open'/, 'api/report-error.js must set status to open for real errors');
+
+// 5. matchAutoFixRule matches anchored message rules even when stack_trace is present
+assert.equal(
+  matchAutoFixRule({
+    error_message: 'Unhandled Promise Rejection',
+    stack_trace: 't@https://jobsinvizag.in/assets/index-CAG-OZYJ.js:2:1365',
+  })?.name,
+  'empty-unhandled-rejection',
+  'matchAutoFixRule must match anchored empty-unhandled-rejection rule with stack_trace present',
+);
+assert.equal(
+  matchAutoFixRule({
+    error_message: 'User already registered',
+    stack_trace: 'async signUp@https://jobsinvizag.in/assets/index-DReUPXjD.js:34:18690',
+  })?.name,
+  'employer-already-registered',
+  'matchAutoFixRule must match anchored employer-already-registered rule with stack_trace present',
+);
+assert.equal(
+  matchAutoFixRule({
+    error_message: 'Minified React error #185',
+    stack_trace: 'Error: Minified React error #185\n at Zr (https://jobsinvizag.in/assets/index.js:9:27493)',
+  }),
+  null,
+  'matchAutoFixRule must leave uncategorized React errors for manual review',
+);
+assert.equal(getRuleTargetStatus('resolve'), 'resolved');
+assert.equal(getRuleTargetStatus('ignore'), 'ignored');
+assert.match(queueScript, /status:\s*group\.status/, 'autoFixBugs must pass mapped DB status (resolved/ignored) to batchUpdateBugs');
 
 console.log('bugs-queue.test.mjs: OK');

@@ -276,6 +276,18 @@ export const AUTO_FIX_RULES = [
   },
 ];
 
+export function getRuleTargetStatus(action) {
+  if (action === 'resolve' || action === 'resolved') return 'resolved';
+  if (action === 'ignore' || action === 'ignored') return 'ignored';
+  throw new Error(`Unsupported AUTO_FIX_RULES action: ${action}`);
+}
+
+export function matchAutoFixRule(bug) {
+  const msg = String(bug?.error_message || '').trim();
+  const stack = String(bug?.stack_trace || '').trim();
+  return AUTO_FIX_RULES.find((r) => r.pattern.test(msg) || r.pattern.test(stack)) || null;
+}
+
 export async function autoFixBugs({ commit = '' } = {}) {
   const bugs = await listBugs('open');
   if (!bugs || bugs.length === 0) {
@@ -291,17 +303,17 @@ export async function autoFixBugs({ commit = '' } = {}) {
   const groupsToBatch = new Map();
 
   for (const bug of bugs) {
-    const errorText = `${bug.error_message || ''} ${bug.stack_trace || ''}`;
-    const rule = AUTO_FIX_RULES.find((r) => r.pattern.test(errorText));
+    const rule = matchAutoFixRule(bug);
 
     if (rule) {
-      const groupKey = `${rule.action}:::${rule.notes}`;
+      const targetStatus = getRuleTargetStatus(rule.action);
+      const groupKey = `${targetStatus}:::${rule.notes}`;
       if (!groupsToBatch.has(groupKey)) {
-        groupsToBatch.set(groupKey, { action: rule.action, notes: rule.notes, ids: [] });
+        groupsToBatch.set(groupKey, { status: targetStatus, notes: rule.notes, ids: [] });
       }
       groupsToBatch.get(groupKey).ids.push(bug.id);
 
-      if (rule.action === 'resolve') {
+      if (targetStatus === 'resolved') {
         resolvedCount++;
         processed.push({ id: bug.id, status: 'resolved', rule: rule.name, error: bug.error_message });
         console.log(`  ✅ [RESOLVED] ${bug.id.slice(0, 8)}: ${bug.error_message}`);
@@ -322,7 +334,7 @@ export async function autoFixBugs({ commit = '' } = {}) {
   // Execute grouped batch updates
   for (const group of groupsToBatch.values()) {
     await batchUpdateBugs(group.ids, {
-      status: group.action,
+      status: group.status,
       notes: group.notes,
       commit,
     });
