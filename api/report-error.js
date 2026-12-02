@@ -45,6 +45,7 @@ const NOISE_PATTERNS = [
   /pagead2\.googlesyndication\.com/i,
   /^int64$/i,
   /^\[object Object\]$/,
+  /^Unhandled Promise Rejection$/i,
 ];
 
 function isNoise(msg = '', st = '') {

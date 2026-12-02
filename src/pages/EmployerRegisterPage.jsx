@@ -11,6 +11,7 @@ import {
   normalizeEmployerPhone,
 } from '../lib/employerProfileOptions';
 import { reportClientError } from '../lib/errorReporter';
+import { classifyEmployerSignupError } from '../lib/employerSignupErrors';
 import { useEmployerAuth } from '../hooks/useEmployerAuth';
 
 export default function EmployerRegisterPage() {
@@ -24,6 +25,7 @@ export default function EmployerRegisterPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitError, setSubmitError] = useState('');
+  const [showSignInHint, setShowSignInHint] = useState(false);
   const [notice, setNotice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -53,6 +55,7 @@ export default function EmployerRegisterPage() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    setShowSignInHint(false);
     if (!companyName.trim()) {
       setSubmitError('Please enter your company name.');
       return;
@@ -99,11 +102,16 @@ export default function EmployerRegisterPage() {
         setNotice('Account created successfully! You can sign in now with your email and password.');
       }
     } catch (error) {
-      reportClientError({
-        error,
-        context: 'employer_registration',
-      });
-      setSubmitError(error instanceof Error ? error.message : 'Could not create account.');
+      const { isExpectedUserError, isAlreadyRegistered, displayMessage } =
+        classifyEmployerSignupError(error);
+      if (!isExpectedUserError) {
+        reportClientError({
+          error,
+          context: 'employer_registration',
+        });
+      }
+      setShowSignInHint(isAlreadyRegistered);
+      setSubmitError(displayMessage);
     } finally {
       setIsSubmitting(false);
     }
@@ -306,9 +314,16 @@ export default function EmployerRegisterPage() {
           ) : null}
 
           {submitError ? (
-            <p className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-              {submitError}
-            </p>
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              <p>{submitError}</p>
+              {showSignInHint ? (
+                <p className="mt-2">
+                  <Link to="/employer/login" className="font-semibold text-rose-900 underline">
+                    Sign in to your employer account ?
+                  </Link>
+                </p>
+              ) : null}
+            </div>
           ) : null}
 
           <button

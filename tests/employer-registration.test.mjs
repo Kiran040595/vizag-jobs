@@ -9,7 +9,11 @@ import {
   employerSearchBlob,
   mapEmployerProfileRow,
 } from '../src/lib/adminEmployerProfile.js';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isMissingSchemaColumn } from '../src/lib/postgrestErrors.js';
+import { classifyEmployerSignupError } from '../src/lib/employerSignupErrors.js';
 
 // 1. Validate Industry & Location Options
 assert.ok(EMPLOYER_INDUSTRY_OPTIONS.length >= 8);
@@ -73,5 +77,29 @@ const missingLinkedinColumn = {
 assert.equal(isMissingSchemaColumn(missingLinkedinColumn, 'employer_profiles', 'linkedin_url'), true);
 assert.equal(isMissingSchemaColumn(missingLinkedinColumn, 'companies', 'linkedin_url'), false);
 assert.equal(isMissingSchemaColumn({ code: '42501', message: 'permission denied' }, 'employer_profiles', 'linkedin_url'), false);
+
+// 6. Expected duplicate-account & validation errors must not trigger production bug alerts
+const alreadyRegistered = classifyEmployerSignupError(new Error('User already registered'));
+assert.equal(alreadyRegistered.isExpectedUserError, true);
+assert.equal(alreadyRegistered.isAlreadyRegistered, true);
+assert.match(alreadyRegistered.displayMessage, /already exists/i);
+
+const codeAlreadyExists = classifyEmployerSignupError({ code: 'user_already_exists', message: 'User already registered' });
+assert.equal(codeAlreadyExists.isExpectedUserError, true);
+assert.equal(codeAlreadyExists.isAlreadyRegistered, true);
+
+const weakPassword = classifyEmployerSignupError(new Error('Password should be at least 6 characters.'));
+assert.equal(weakPassword.isExpectedUserError, true);
+assert.equal(weakPassword.isAlreadyRegistered, false);
+
+const unexpectedNetworkError = classifyEmployerSignupError(new Error('Failed to fetch'));
+assert.equal(unexpectedNetworkError.isExpectedUserError, false);
+assert.equal(unexpectedNetworkError.isAlreadyRegistered, false);
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const registerPageSrc = readFileSync(path.join(repoRoot, 'src/pages/EmployerRegisterPage.jsx'), 'utf8');
+assert.match(registerPageSrc, /classifyEmployerSignupError/);
+assert.match(registerPageSrc, /if \(!isExpectedUserError\)/);
+assert.match(registerPageSrc, /Sign in to your employer account/);
 
 console.log('employer-registration.test.mjs: ALL TESTS PASSED! OK');

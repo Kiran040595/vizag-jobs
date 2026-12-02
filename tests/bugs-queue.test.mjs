@@ -25,6 +25,8 @@ assert.match(queueScript, /ignoreBug/, 'bugs-queue.mjs must define ignoreBug');
 assert.match(queueScript, /autoFixBugs/, 'bugs-queue.mjs must define autoFixBugs');
 assert.match(queueScript, /batchUpdateBugs/, 'bugs-queue.mjs must define batchUpdateBugs');
 assert.match(queueScript, /AUTO_FIX_RULES/, 'bugs-queue.mjs must define AUTO_FIX_RULES');
+assert.match(queueScript, /empty-unhandled-rejection/, 'AUTO_FIX_RULES must cover empty Safari unhandled rejections');
+assert.match(queueScript, /employer-already-registered/, 'AUTO_FIX_RULES must cover expected duplicate employer registration errors');
 
 // 3. package.json exposes npm scripts
 const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));

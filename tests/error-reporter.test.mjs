@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { shouldIgnoreError } from '../src/lib/errorReporter.js';
+import { initGlobalErrorListeners, shouldIgnoreError } from '../src/lib/errorReporter.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const mainSrc = readFileSync(path.join(repoRoot, 'src/main.jsx'), 'utf8');
@@ -50,6 +50,53 @@ assert.equal(shouldIgnoreError(adsNoiseError), true, 'Google ads int64 telemetry
 
 const replaceStateNoiseError = new Error('Attempt to use history.replaceState() more than 100 times per 10 seconds');
 assert.equal(shouldIgnoreError(replaceStateNoiseError), true, 'replaceState WebKit noise must be ignored');
+
+const emptyUnhandledRejection = new Error('Unhandled Promise Rejection');
+assert.equal(shouldIgnoreError(emptyUnhandledRejection), true, 'Empty Safari Unhandled Promise Rejection noise must be ignored');
+assert.equal(shouldIgnoreError('Unhandled Promise Rejection'), true, 'Raw Unhandled Promise Rejection string must be ignored');
+
+// Verify handleUnhandledRejection skips undefined/null/empty reasons without reporting
+{
+  const listeners = new Map();
+  let fetchCount = 0;
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+
+  globalThis.window = {
+    location: { href: 'https://jobsinvizag.in/', pathname: '/' },
+    innerWidth: 390,
+    innerHeight: 844,
+    addEventListener(type, fn) {
+      listeners.set(type, fn);
+    },
+    removeEventListener(type) {
+      listeners.delete(type);
+    },
+  };
+  globalThis.fetch = async () => {
+    fetchCount += 1;
+    return { ok: true };
+  };
+
+  try {
+    const cleanup = initGlobalErrorListeners();
+    const onRejection = listeners.get('unhandledrejection');
+    assert.equal(typeof onRejection, 'function', 'unhandledrejection listener must be registered');
+
+    onRejection({ reason: undefined });
+    onRejection({ reason: null });
+    onRejection({ reason: '   ' });
+    assert.equal(fetchCount, 0, 'Empty rejection reasons must not trigger fetch');
+
+    onRejection({ reason: new Error('Real unexpected async failure') });
+    assert.equal(fetchCount, 1, 'Real rejection Error must still report');
+
+    cleanup();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.fetch = prevFetch;
+  }
+}
 
 // 2. Legitimate errors MUST NOT be ignored
 const realError = new TypeError("Cannot read properties of undefined (reading 'title')");

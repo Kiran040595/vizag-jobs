@@ -262,6 +262,18 @@ export const AUTO_FIX_RULES = [
     action: 'resolve',
     notes: 'Resolved: Formatted error payload in handleUnhandledRejection to serialize error details',
   },
+  {
+    name: 'empty-unhandled-rejection',
+    pattern: /^Unhandled Promise Rejection$/i,
+    action: 'ignore',
+    notes: 'Filtered: empty-reason Safari/WebKit unhandledrejection noise without actionable payload',
+  },
+  {
+    name: 'employer-already-registered',
+    pattern: /^User already registered$/i,
+    action: 'resolve',
+    notes: 'Resolved: Excluded expected duplicate-email auth errors from reportClientError in EmployerRegisterPage.jsx and added inline sign-in prompt',
+  },
 ];
 
 export async function autoFixBugs({ commit = '' } = {}) {

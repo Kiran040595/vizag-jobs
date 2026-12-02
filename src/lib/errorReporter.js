@@ -29,6 +29,8 @@ const IGNORE_PATTERNS = [
   /pagead2\.googlesyndication\.com/i,
   /^int64$/i,
   /^\[object Object\]$/,
+  // Empty-reason Safari/WebKit unhandled rejections without actionable payload
+  /^Unhandled Promise Rejection$/i,
 ];
 
 function getErrorFingerprint(error, url) {
@@ -115,7 +117,14 @@ export function initGlobalErrorListeners() {
   };
 
   const handleUnhandledRejection = (event) => {
-    const reason = event.reason;
+    const reason = event?.reason;
+    if (reason === undefined || reason === null) {
+      return;
+    }
+    if (typeof reason === 'string' && !reason.trim()) {
+      return;
+    }
+
     let error;
     if (reason instanceof Error) {
       error = reason;
@@ -132,7 +141,7 @@ export function initGlobalErrorListeners() {
       }
       error = new Error(String(msg));
     } else {
-      error = new Error(String(reason || 'Unhandled Promise Rejection'));
+      error = new Error(String(reason));
     }
     reportClientError({
       error,
