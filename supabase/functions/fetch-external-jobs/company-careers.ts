@@ -75,6 +75,8 @@ export const VERIFIED_VIZAG_PORTALS: Record<string, string> = {
   'phenom people': 'https://careers.phenom.com/global/en/search-results?keywords=Visakhapatnam',
   siemens: 'https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Visakhapatnam?listFilterMode=1',
   'siemens limited': 'https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Visakhapatnam?listFilterMode=1',
+  'shvintech india': 'https://shvintech.com/careers/',
+  shvintech: 'https://shvintech.com/careers/',
 };
 
 function decodeHtmlEntities(text: string): string {
@@ -132,11 +134,8 @@ function embeddedCareerData(html: string, key: string) {
   return null;
 }
 
-function embeddedJsonArray(text: string, key: string): Record<string, unknown>[] {
-  const marker = `"${key}":[`;
-  const offset = text.indexOf(marker);
-  if (offset < 0) return [];
-  const start = offset + marker.length - 1;
+function parseJsonArrayAt(text: string, start: number): Record<string, unknown>[] {
+  if (start < 0 || text[start] !== '[') return [];
   let depth = 0, quoted = false, escaped = false;
   for (let i = start; i < text.length; i++) {
     const c = text[i];
@@ -154,6 +153,86 @@ function embeddedJsonArray(text: string, key: string): Record<string, unknown>[]
     }
   }
   return [];
+}
+
+/** Parse Shvintech India's server-rendered embedded jobs JSON and retain only active exact-Vizag roles. */
+export function parseShvintechVizagJobs(html: string, url: string, company: string): ExtractedCompanyCareerJob[] {
+  const match = html.match(/\bconst\s+jobs\s*=\s*\[/);
+  if (!match || match.index === undefined) return [];
+  const arrayStart = match.index + match[0].length - 1;
+  const records = parseJsonArrayAt(html, arrayStart);
+  return records.flatMap((record) => {
+    const id = String(record.id ?? '').trim();
+    const title = String(record.title || '').trim();
+    const locationRaw = String(record.location || '').trim();
+    const posted = String(record.posted || '').trim();
+    if (!/^\d+$/.test(id) || !title || !/\b(visakhapatnam|vishakhapatnam|vizag)\b/i.test(locationRaw)) return [];
+    if (/\b\d+\s+years?\s+ago\b/i.test(posted)) return [];
+
+    const responsibilities = Array.isArray(record.responsibilities)
+      ? record.responsibilities.map((item) => String(item || '').trim()).filter(Boolean)
+      : [];
+    const eligibility = Array.isArray(record.requirements)
+      ? record.requirements.map((item) => String(item || '').trim()).filter(Boolean)
+      : [];
+    const skills = Array.isArray(record.skills)
+      ? record.skills.map((item) => String(item || '').trim()).filter(Boolean)
+      : [];
+
+    const sections: string[] = [];
+    const baseDesc = String(record.description || '').trim();
+    if (baseDesc) sections.push(baseDesc);
+    if (responsibilities.length > 0) {
+      sections.push(`Responsibilities:\n${responsibilities.map((item) => `- ${item}`).join('\n')}`);
+    }
+    if (eligibility.length > 0) {
+      sections.push(`Requirements:\n${eligibility.map((item) => `- ${item}`).join('\n')}`);
+    }
+    const description = sections.join('\n\n').slice(0, 20000);
+    if (description.length < 80) return [];
+
+    const rawType = String(record.type || '').trim();
+    const job_type = /part[- ]?time/i.test(rawType)
+      ? 'Part-Time'
+      : /intern/i.test(rawType)
+        ? 'Internship'
+        : /contract/i.test(rawType)
+          ? 'Contract'
+          : 'Full-Time';
+    const work_mode = /remote/i.test(locationRaw)
+      ? 'Remote'
+      : /hybrid/i.test(locationRaw)
+        ? 'Hybrid'
+        : /work\s*from\s*office|onsite|on-site/i.test(locationRaw)
+          ? 'On-site'
+          : undefined;
+    const experience = String(record.experience || '').trim() || undefined;
+    const is_fresher = /\bfresher\b/i.test(`${title} ${experience || ''}`);
+
+    return [{
+      title,
+      company,
+      location: 'Visakhapatnam, Andhra Pradesh, India',
+      category: String(record.department || '').trim() || undefined,
+      job_type,
+      work_mode,
+      experience,
+      is_fresher,
+      responsibilities: responsibilities.length > 0 ? responsibilities : undefined,
+      eligibility: eligibility.length > 0 ? eligibility : undefined,
+      skills,
+      short_description: `Official Shvintech India vacancy ${id} (${locationRaw}).`,
+      description,
+      apply_link: url,
+    }];
+  });
+}
+
+function embeddedJsonArray(text: string, key: string): Record<string, unknown>[] {
+  const marker = `"${key}":[`;
+  const offset = text.indexOf(marker);
+  if (offset < 0) return [];
+  return parseJsonArrayAt(text, offset + marker.length - 1);
 }
 
 /** Parse the employer's server-rendered Next.js vacancy records, not visible accordion text. */
@@ -233,7 +312,8 @@ export async function scrapeVerifiedVizagPortal(url: string, company: string) {
   const infinite = host === 'sjobs.brassring.com' && parsedUrl.searchParams.get('partnerid') === '26656' && parsedUrl.searchParams.get('siteid') === '5008';
   const pblTransport = host === 'jobs.pbltransport.co.in' && parsedUrl.pathname === '/jobs/Careers';
   const siemens = host === 'jobs.siemens.com' && parsedUrl.pathname === '/en_US/externaljobs/SearchJobs/Visakhapatnam';
-  if (!successFactors && !wns && !fluentgrid && !idfc && !phenom && !marriott && !accor && !amazon && !hm && !celestinfo && !xtglobal && !sailsSoftware && !miracle && !innocito && !paytm && !radisson && !wipro && !concentrix && !cushman && !creditSaison && !growww && !dmart && !drReddy && !medfar && !rotork && !varex && !inventrax && !sriTech && !infinite && !pblTransport && !siemens) return null;
+  const shvintech = ['shvintech.com', 'www.shvintech.com'].includes(host) && /^\/careers\/?$/i.test(parsedUrl.pathname);
+  if (!successFactors && !wns && !fluentgrid && !idfc && !phenom && !marriott && !accor && !amazon && !hm && !celestinfo && !xtglobal && !sailsSoftware && !miracle && !innocito && !paytm && !radisson && !wipro && !concentrix && !cushman && !creditSaison && !growww && !dmart && !drReddy && !medfar && !rotork && !varex && !inventrax && !sriTech && !infinite && !pblTransport && !siemens && !shvintech) return null;
   if (siemens) {
     const listing = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
@@ -922,6 +1002,10 @@ export async function scrapeVerifiedVizagPortal(url: string, company: string) {
     const jobs = parseInnocitoVizagJobs(html, url, company);
     return { content: JSON.stringify({ jobs }), structuredJobs: jobs, count: jobs.length, resolvedUrl: url, source: 'direct_portal' as const };
   }
+  if (shvintech) {
+    const jobs = parseShvintechVizagJobs(html, url, company);
+    return { content: JSON.stringify({ jobs }), structuredJobs: jobs, count: jobs.length, resolvedUrl: url, source: 'direct_portal' as const };
+  }
   if (miracle) {
     const detailUrls = [...new Set(
       [...html.matchAll(/href=["'](?:https:\/\/careers\.miraclesoft\.com\/)?(?:open-positions\/)?open-positions-sub\?jobId=(MSSJ\d+)[^"']*["']/gi)]
@@ -1483,6 +1567,14 @@ export function resolveCanonicalCareerPortalUrl(rawUrl: string, companyName = ''
     lowerUrl.includes('jobs.siemens.com')
   ) {
     return VERIFIED_VIZAG_PORTALS.siemens;
+  }
+
+  if (
+    lowerName === 'shvintech' ||
+    lowerName === 'shvintech india' ||
+    lowerUrl.includes('shvintech.com/careers')
+  ) {
+    return VERIFIED_VIZAG_PORTALS['shvintech india'];
   }
 
   return trimmed;

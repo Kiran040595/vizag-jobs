@@ -327,6 +327,18 @@ export const CURATED_COMPANIES = {
     category: 'IT & Software',
     is_active_for_scrape: true,
   },
+  'Shvintech India': {
+    website: 'https://shvintech.com',
+    careers_url: 'https://shvintech.com/careers/',
+    category: 'IT & Software',
+    is_active_for_scrape: true,
+  },
+  'Shvintech': {
+    website: 'https://shvintech.com',
+    careers_url: 'https://shvintech.com/careers/',
+    category: 'IT & Software',
+    is_active_for_scrape: true,
+  },
   'Cloudxtreme': {
     website: 'https://cloudxtreme.com',
     careers_url: 'https://cloudxtreme.com/join-us/',

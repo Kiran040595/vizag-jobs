@@ -2099,4 +2099,22 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
 - Verification: `node --test tests/company-career-fetch.test.mjs` (67 passed, 0 failed) and `git diff --check` passed.
 - Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
 
+## QA-2026-12-03-Shvintech-Live-Sync
+
+- Inspected 10 unapproved companies from Supabase (prioritizing IT & Software and major Vizag employers):
+  - **Verified & approved**: **Shvintech India** (`54242be9-8056-43ce-8bbc-5ec2b42bc2df`, `https://shvintech.com/careers/` — 1 exact Visakhapatnam role *Java Full-Stack Developer - Fresher*, `id=6716`, `Vizag – Work From Office`, `Engineering`, `Full-Time`, `Fresher`, 14 skills, 965-character description/responsibilities/requirements, excluding 8 Hyderabad roles). Synced via two-step PATCH (`verified_careers_url`, `is_directory_approved = true`, `is_active_for_scrape = true`) and verified anon REST visibility (`count=1`, `approved=True`, `match=True`, `active=True`).
+  - **Inspected and kept unapproved (no durable, verified active server-fetchable Vizag vacancy feed)**:
+    - **Kairos Technologies**: `https://kairostech.com/current-openings/` lists 18 live roles (Irving TX, U.S.A., Hyderabad); `?location=Visakhapatnam` returned 0 jobs.
+    - **Winspire Tech**: `https://winspiretech.co/careers/` embeds Bandyl iframe (`bandyl.com/api/iframe`) with workspace API only; `www.winspiretech.com` failed fetch.
+    - **Cloudxtreme**: `https://cloudxtreme.com/join-us/` lists 2 May 2024 Workday posts with Alpharetta, GA contact info and 0 Vizag roles.
+    - **Arbhasoft**: `https://arbhasoft.com/career/` is a corporate SAP services overview without a vacancy feed.
+    - **Vando Intech Pvt ltd**: `https://vandointech.com/careers` redirects to `/lander` (parked domain).
+    - **ToggleNow**: `https://togglenow.com/careers/` uses a generic Apply Now popup with offices in Austin, Hyderabad, Pune, UK, and Singapore; 0 Vizag openings.
+    - **TELUS Digital AI Data Solutions**: `https://www.telusdigital.com/careers` and `https://jobs.telusdigital.com/en_US/careers/SearchJobs/Visakhapatnam` returned HTTP 403 Cloudflare challenge.
+    - **Indusind Bank**: Workline `POST https://app1100.workline.hr/rec/TAServices.asmx/GetCurrentopening` returned HTTP 200 with 2 active openings, 0 in Visakhapatnam/Vizag.
+    - **Granules India**: `GET https://careers.mygranules.com/api/jobs` returned HTTP 200 with 4 active openings (all `Head office`), 0 in Visakhapatnam/Vizag.
+- Added native Shvintech India extractor in [`supabase/functions/fetch-external-jobs/company-careers.ts`](file:///d:/School%20Project/VIzagJobs/supabase/functions/fetch-external-jobs/company-careers.ts), unit test in [`tests/company-career-fetch.test.mjs`](file:///d:/School%20Project/VIzagJobs/tests/company-career-fetch.test.mjs), defaults in [`src/services/adminCompanies.js`](file:///d:/School%20Project/VIzagJobs/src/services/adminCompanies.js) and [`scripts/lib/curated-companies.mjs`](file:///d:/School%20Project/VIzagJobs/scripts/lib/curated-companies.mjs), migration [`supabase/migrations/20261203024035_verified_shvintech_vizag_careers.sql`](file:///d:/School%20Project/VIzagJobs/supabase/migrations/20261203024035_verified_shvintech_vizag_careers.sql), and QA evidence in [`docs/qa/2026-11-01/company-career-verification.md`](file:///d:/School%20Project/VIzagJobs/docs/qa/2026-11-01/company-career-verification.md).
+- Verification: `node --test tests/company-career-fetch.test.mjs` (68 passed, 0 failed) and `git diff --check` passed.
+- Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
+
 

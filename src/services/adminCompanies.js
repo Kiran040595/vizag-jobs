@@ -252,6 +252,16 @@ export const KNOWN_COMPANY_DEFAULTS = {
     careers_url: 'https://www.tilicholabs.com/',
     category: 'IT & Software',
   },
+  'Shvintech India': {
+    website: 'https://shvintech.com',
+    careers_url: 'https://shvintech.com/careers/',
+    category: 'IT & Software',
+  },
+  'Shvintech': {
+    website: 'https://shvintech.com',
+    careers_url: 'https://shvintech.com/careers/',
+    category: 'IT & Software',
+  },
   'Cloudxtreme': {
     website: 'https://cloudxtreme.com',
     careers_url: 'https://cloudxtreme.com/join-us/',

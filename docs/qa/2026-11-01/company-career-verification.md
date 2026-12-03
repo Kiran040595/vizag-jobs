@@ -40,6 +40,7 @@ prove the authenticated browser fetch → SEO → publish journey.
 | PBL Transport Corporation | https://jobs.pbltransport.co.in/jobs/Careers | Official PBL Transport Corporation Zoho Recruit portal. On 2026-11-25, direct server extraction returned 44 published postings; native extraction retained 21 exact-city Visakhapatnam roles (`Publish: true`, minimum 842-character cleaned descriptions, experience/salary fields, and direct Zoho Recruit detail links) while rejecting 23 non-Vizag roles (Hyderabad, Chennai, Odisha, Kolkata, Pune, Thane, Surat, Anakapalle, and pan-India). |
 | Phenom | https://careers.phenom.com/global/en/search-results?keywords=Visakhapatnam | Official Phenom People careers portal. On 2026-11-28, live server extraction returned `totalHits=1`, extracting 1 active exact-city Visakhapatnam role (*Technical Support Engineer - IX*, `P-104741`, `Phenom People Pvt Ltd`, `India`, `Full-Time`, `Customer Support`, 17 skills, 4,028-character cleaned description, and direct job URL) while excluding non-Vizag postings (e.g. 26 Hyderabad results) and expired postings. |
 | Siemens | https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Visakhapatnam?listFilterMode=1 | Official Siemens Avature careers portal. On 2026-11-30, live server extraction returned 5 active exact-city Visakhapatnam roles posted `24-Nov-2026` (`530380` *Disponent – Maintenance Planner*, `530379` *Quality Manager*, `530381` *System Engineer (Trouble Shooter/ Component Specialist)*, `530383` *Production Manager (Shift-In charge)*, `530382` *Logistic Supervisor*), all verifying `Company: Siemens Limited`, `Location(s): Visakhapatnam - Andhra Pradesh - India`, `Full-Time`, `On-site`, `Customer Services`, 3,475–5,586-character cleaned descriptions, and direct `JobDetail` URLs while excluding non-Vizag postings. |
+| Shvintech India | https://shvintech.com/careers/ | Official Shvintech India WordPress careers portal (`shvintech.com`). On 2026-12-03, live server fetch returned 9 embedded structured postings; native extraction retained 1 exact Visakhapatnam role (*Java Full-Stack Developer - Fresher*, `id=6716`, `Vizag – Work From Office`, `Full-Time`, `Engineering`, `Fresher`, 14 skills, 965-character description/responsibilities/requirements, and official modal application on `/careers/`) while excluding 8 Hyderabad-only roles (`6774`, `6775`, `6776`, `6714`, `6715`, `6717`, `6718`, `6720`). |
 
 Fluentgrid vacancies are available in Vizag, but some offer a choice of Vizag or
 Vijayawada. They are not exclusively single-city roles; the public location is
@@ -138,3 +139,20 @@ publication was performed during these read-only source checks.
     - **Flipkart**: `www.flipkartcareers.com` links to TurboHire SPA (`flipkart.turbohire.co`) whose API returned `401 Authorization has been denied`.
 - Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
 - Verification: `node --test tests/company-career-fetch.test.mjs` (67 passed, 0 failed) and `git diff --check` passed.
+
+## QA-2026-12-03-Shvintech-Verified-Careers
+
+- Inspected 10 unapproved IT & Software and major Vizag employers in Supabase:
+  - **Verified & approved**: **Shvintech India** (`54242be9-8056-43ce-8bbc-5ec2b42bc2df`, `https://shvintech.com/careers/`, 1 active exact Visakhapatnam role *Java Full-Stack Developer - Fresher*, `id=6716`, `Vizag – Work From Office`, `Engineering`, `Full-Time`, `Fresher`, 14 skills, 965-character cleaned description/responsibilities/requirements, excluding 8 Hyderabad roles). Synced via two-step PATCH (`verified_careers_url`, `is_directory_approved = true`, `is_active_for_scrape = true`) and verified anon REST visibility (`count=1`, `approved=True`, `match=True`, `active=True`).
+  - **Inspected and kept unapproved**:
+    - **Kairos Technologies**: `https://kairostech.com/current-openings/` lists 18 live roles across Irving, TX, U.S.A., and Hyderabad; `?location=Visakhapatnam` returned 0 jobs.
+    - **Winspire Tech**: `https://winspiretech.co/careers/` embeds a Bandyl workspace iframe (`bandyl.com/api/iframe`) with no public Vizag job feed; `www.winspiretech.com` failed fetch.
+    - **Cloudxtreme**: `https://cloudxtreme.com/join-us/` lists 2 generic May 2024 Workday posts with Alpharetta, GA contact info and 0 Visakhapatnam/Vizag roles.
+    - **Arbhasoft**: `https://arbhasoft.com/career/` is a corporate SAP services page without individual vacancy listings.
+    - **Vando Intech Pvt ltd**: `https://vandointech.com/careers` redirects to `/lander` (parked domain).
+    - **ToggleNow**: `https://togglenow.com/careers/` uses a generic Apply Now popup with offices in Austin, TX, Hyderabad, Pune, UK, and Singapore; no Vizag vacancy feed.
+    - **TELUS Digital AI Data Solutions**: `https://www.telusdigital.com/careers` and `https://jobs.telusdigital.com/en_US/careers/SearchJobs/Visakhapatnam` returned HTTP 403 Cloudflare challenge.
+    - **Indusind Bank**: Workline `POST https://app1100.workline.hr/rec/TAServices.asmx/GetCurrentopening` returned HTTP 200 with 2 active openings, 0 in Visakhapatnam/Vizag.
+    - **Granules India**: `GET https://careers.mygranules.com/api/jobs` returned HTTP 200 with 4 active openings (all `Head office`), 0 in Visakhapatnam/Vizag.
+- Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
+- Verification: `node --test tests/company-career-fetch.test.mjs` (68 passed, 0 failed) and `git diff --check` passed.

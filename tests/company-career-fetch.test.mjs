@@ -1549,3 +1549,73 @@ test('Siemens official Avature portal retains exact Visakhapatnam roles and excl
     assert.match(result.structuredJobs[0].description, /Lead fleet maintenance planning/);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('Shvintech India official careers page retains active exact-Vizag roles and excludes Hyderabad or stale roles', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    assert.equal(String(input), VERIFIED_VIZAG_PORTALS['shvintech india']);
+    const jobs = [
+      {
+        id: 6716,
+        title: 'Java Full-Stack Developer - Fresher',
+        department: 'Engineering',
+        category: 'engineering',
+        location: 'Vizag – Work From Office',
+        type: 'Full-Time',
+        experience: 'Fresher',
+        posted: '6 months ago',
+        description: 'Applicants are expected to attend In-person Interview @ Hyderabad (or) Vizag location with 1 day prior notice.',
+        responsibilities: ['Work with Core & Advance Java, JSP, JDBC, and Servlets'],
+        requirements: ['Spring Framework (Spring Boot), Hibernate, SQL, and ReactJS'],
+        skills: ['Java', 'Spring Boot', 'ReactJS', 'SQL'],
+      },
+      {
+        id: 6715,
+        title: 'Java Lead',
+        department: 'Engineering',
+        category: 'engineering',
+        location: 'Hyderabad – Work From Office',
+        type: 'Full-Time',
+        experience: 'Lead Level',
+        posted: '6 months ago',
+        description: 'Lead backend engineering teams on Java Spring Boot and AI integration projects in Hyderabad.',
+        responsibilities: ['Lead engineering delivery in Hyderabad'],
+        requirements: ['Java and Spring Boot leadership experience'],
+        skills: ['Java', 'Spring Boot'],
+      },
+      {
+        id: 6701,
+        title: 'Legacy Vizag Support Role',
+        department: 'Support',
+        category: 'support',
+        location: 'Visakhapatnam',
+        type: 'Full-Time',
+        experience: '1-2 Years',
+        posted: '2 years ago',
+        description: 'Old expired support listing kept only to verify stale multi-year posts are excluded.',
+        responsibilities: ['Support production applications'],
+        requirements: ['1+ years experience'],
+        skills: ['SQL'],
+      },
+    ];
+    return new Response(`<script>(function(){const jobs = ${JSON.stringify(jobs)};})();</script>`);
+  };
+  try {
+    assert.equal(
+      resolveCanonicalCareerPortalUrl('https://shvintech.com/careers', 'Shvintech India'),
+      VERIFIED_VIZAG_PORTALS['shvintech india'],
+    );
+    const result = await scrapeVerifiedVizagPortal(VERIFIED_VIZAG_PORTALS['shvintech india'], 'Shvintech India');
+    assert.equal(result.count, 1);
+    assert.equal(result.structuredJobs[0].title, 'Java Full-Stack Developer - Fresher');
+    assert.equal(result.structuredJobs[0].location, 'Visakhapatnam, Andhra Pradesh, India');
+    assert.equal(result.structuredJobs[0].job_type, 'Full-Time');
+    assert.equal(result.structuredJobs[0].work_mode, 'On-site');
+    assert.equal(result.structuredJobs[0].category, 'Engineering');
+    assert.equal(result.structuredJobs[0].experience, 'Fresher');
+    assert.equal(result.structuredJobs[0].is_fresher, true);
+    assert.equal(result.structuredJobs[0].apply_link, 'https://shvintech.com/careers/');
+    assert.deepEqual(result.structuredJobs[0].skills, ['Java', 'Spring Boot', 'ReactJS', 'SQL']);
+    assert.match(result.structuredJobs[0].description, /Core & Advance Java/);
+  } finally { globalThis.fetch = originalFetch; }
+});
