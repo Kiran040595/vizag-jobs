@@ -359,17 +359,16 @@ async function main() {
     log(`  • ${c.name} (Last fetched: ${c.last_fetched_at ? c.last_fetched_at.slice(0, 16) : 'Never'})`);
   }
 
-  // 2. Fetch existing job keys to avoid duplicates
-  let existing = { slugs: new Set(), applyLinks: new Set(), companyTitleKeys: new Set() };
+  // 2. Fetch existing job keys across all rows (applyLinks/jobPostingIds/slugs are all-time; companyTitleKeys are 30d active)
+  let existing = { slugs: new Set(), applyLinks: new Set(), companyTitleKeys: new Set(), companyTitleMatches: new Map(), jobPostingIds: new Set() };
   if (!isDryRun) {
     try {
-      existing = await fetchExistingJobKeys(30);
+      existing = await fetchExistingJobKeys(0);
       log(`Loaded ${existing.slugs.size} existing slugs for deduplication.`);
     } catch (err) {
       log(`Warning: Could not fetch existing keys: ${err.message}. Proceeding carefully.`);
     }
   }
-
   const firecrawlKey = getFirecrawlApiKey();
   if (firecrawlKey) {
     log('Firecrawl API key detected; dynamic rendering enabled.');
@@ -433,13 +432,16 @@ async function main() {
         }
       }
 
-      if (extractedJobs.length === 0 && content.length < 50) {
+      const isVerifiedEmptyPortal = Array.isArray(structuredJobs) && structuredJobs.length === 0;
+      if (extractedJobs.length === 0 && !isVerifiedEmptyPortal && content.length < 50) {
         log(`Page content too short, skipping.`);
         companyReport.error = 'Page content too short';
         report.details.push(companyReport);
         continue;
       }
-
+      if (isVerifiedEmptyPortal && extractedJobs.length === 0) {
+        log(`Verified portal returned 0 active Vizag job(s); marking cooldown.`);
+      }
       log(`Found ${extractedJobs.length} potential Vizag job(s).`);
 
       companyReport.jobsFound = extractedJobs.length;

@@ -1,5 +1,16 @@
 # Screen, functionality and mobile UI tracker
 
+## QA-2026-12-03-Daily-Auto-Fetch-Queue-And-Dedupe-Fix
+
+- Scope: Daily automated career fetcher (`scripts/auto-company-careers.mjs`).
+- Problems resolved:
+  1. `fetchExistingJobKeys(30)` only loaded the last 30 days of `jobs`, missing older (>30d) `apply_link`s/`slug`s (such as Celestinfo's Nov 1 postings and Conduent's postings) and causing `[ERROR PUBLISHING] Duplicate job rejected` errors on every scheduled run. Changed to `fetchExistingJobKeys(0)` so `applyLinks`, `jobPostingIds`, and `slugs` are checked across all rows while `companyTitleKeys` stays scoped to active 30-day listings.
+  2. Verified portals returning `0` open Vizag jobs (`structuredJobs = []`, `content = '{"jobs":[]}'`, 11 chars) tripped `content.length < 50` and hit `continue;`, skipping `markCompanyLastFetched()` and leaving companies like `Infinite Computer Solutions` and `Sails Software` stuck at the front of the queue on every run. Treated `Array.isArray(structuredJobs) && structuredJobs.length === 0` as a valid empty portal check that updates `last_fetched_at`.
+- Verification:
+  - `node --test tests/company-career-fetch.test.mjs`: 71/71 passed.
+  - `npm run lint`: 0 errors.
+  - `npx vite build`: built cleanly.
+
 ## QA-2026-12-03-Company-Career-180d-Public-Display-Window
 
 - Scope: Public job display window (`src/lib/jobDisplayWindow.js`, `supabase/migrations/20261203232000_company_career_180d_public_display_window.sql`, `tests/job-display-window.test.mjs`).
