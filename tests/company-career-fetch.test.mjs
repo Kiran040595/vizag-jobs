@@ -15,6 +15,8 @@ import {
   optimizeSingleCompanyJob,
   publishSingleCompanyJob,
   runSingleCompanyCareerPipeline,
+  getCompanyTitleDedupeKeys,
+  findUpgradeableThirdPartyMatches,
 } from '../src/lib/companyCareerFetchAutomation.js';
 import { isCompanyCareerPosting } from '../src/lib/jobDirectPosting.js';
 import { resolveCanonicalCareerPortalUrl, parseConduentSearchJobs, parseSuccessFactorsVizagJobs, parseInnocitoVizagJobs, scrapeVerifiedVizagPortal, VERIFIED_VIZAG_PORTALS } from '../supabase/functions/fetch-external-jobs/company-careers.ts';
@@ -1791,4 +1793,85 @@ test('Company Career Fetch: stale (>30d) or archived roles do not block new requ
   });
   assert.equal(stats.published, 1);
   assert.equal(publishedSlug, 'executive-engineering-jobs-vizag-brandix-2026-12-02');
+});
+
+
+test('Company Career Fetch: word-order title matching and Direct Company Website priority over Naukri', () => {
+  const recent1 = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+  const recent2 = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString();
+
+  // Token-sorted & shorthand matching
+  const flippedKeys = getCompanyTitleDedupeKeys('Brandix', 'Technical Executive - Brandix, Vizag');
+  const directKeys = getCompanyTitleDedupeKeys('Brandix', 'Executive - Technical');
+  assert.ok(flippedKeys.some((k) => directKeys.includes(k)), 'Technical Executive should match Executive - Technical');
+
+  const hrKeys = getCompanyTitleDedupeKeys('Brandix', 'HR Executive | Brandix');
+  const humanResKeys = getCompanyTitleDedupeKeys('Brandix', 'Executive - Human Resources');
+  assert.ok(hrKeys.some((k) => humanResKeys.includes(k)), 'HR Executive should match Executive - Human Resources');
+
+  const seniorKeys = getCompanyTitleDedupeKeys('Brandix', 'Senior Executive - Engineering');
+  const execKeys = getCompanyTitleDedupeKeys('Brandix', 'Executive - Engineering');
+  assert.equal(seniorKeys.some((k) => execKeys.includes(k)), false, 'Senior Executive must remain distinct from Executive');
+
+  // Direct Company Website upgrades third-party Naukri jobs
+  const existingIndex = buildCompanyExistingJobIndex([
+    {
+      id: 'naukri-older',
+      slug: 'executive-production-brandix-jobs-visakhapatnam-vizag',
+      company: 'brandix',
+      title: 'Production Executive | Brandix Visakhapatnam',
+      status: 'published',
+      source_name: 'naukri.com',
+      apply_link: 'https://www.naukri.com/job-listings-111',
+      created_at: recent1,
+    },
+    {
+      id: 'naukri-newer',
+      slug: 'executive-production-brandix-visakhapatnam-jobs',
+      company: 'brandix',
+      title: 'Executive - Production | Brandix',
+      status: 'published',
+      source_name: 'naukri.com',
+      apply_link: 'https://www.naukri.com/job-listings-222',
+      created_at: recent2,
+    },
+    {
+      id: 'direct-existing',
+      slug: 'executive-cutting-brandix',
+      company: 'Brandix',
+      title: 'Executive - Cutting',
+      status: 'published',
+      source_name: 'Direct Company Website',
+      apply_link: 'https://careers.brandix.com/job/Visakhapatnam-Executive-Cutting-Andh/61595344/',
+      created_at: recent2,
+    },
+  ]);
+
+  const directProduction = {
+    title: 'Executive - Production',
+    company: 'Brandix',
+    location: 'Visakhapatnam, Andhra Pradesh, India',
+    apply_link: 'https://careers.brandix.com/job/Visakhapatnam-Executive-Production-Andh/60971344/',
+  };
+
+  // shouldSkipCompanyCareerJob still flags it as published to avoid duplicate rows...
+  const skipRes = shouldSkipCompanyCareerJob(directProduction, VERIFIED_VIZAG_PORTALS.brandix, existingIndex);
+  assert.equal(skipRes.skip, true);
+  assert.match(skipRes.reason, /role already published/i);
+
+  // ...and findUpgradeableThirdPartyMatches identifies the newest Naukri row to upgrade and older duplicate to archive
+  const upgrade = findUpgradeableThirdPartyMatches(directProduction, VERIFIED_VIZAG_PORTALS.brandix, existingIndex);
+  assert.ok(upgrade);
+  assert.equal(upgrade.primary.id, 'naukri-newer');
+  assert.equal(upgrade.duplicatesToArchive.length, 1);
+  assert.equal(upgrade.duplicatesToArchive[0].id, 'naukri-older');
+
+  // If a Direct Company Website listing already exists for that role, do not upgrade
+  const directCutting = {
+    title: 'Executive - Cutting',
+    company: 'Brandix',
+    location: 'Visakhapatnam, Andhra Pradesh, India',
+    apply_link: 'https://careers.brandix.com/job/Visakhapatnam-Executive-Cutting-Andh/99999944/',
+  };
+  assert.equal(findUpgradeableThirdPartyMatches(directCutting, VERIFIED_VIZAG_PORTALS.brandix, existingIndex), null);
 });

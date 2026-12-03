@@ -95,7 +95,7 @@ export async function fetchExistingJobKeysLinked(targetCompanyName = '') {
   while (true) {
     let query = supabase
       .from('jobs')
-      .select('slug, apply_link, source_url, company, title, status, posted_at, created_at')
+      .select('id, slug, apply_link, source_url, source_name, company, title, status, posted_at, created_at')
       .range(page * pageSize, (page + 1) * pageSize - 1);
 
     if (targetCompanyName) {

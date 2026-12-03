@@ -10,8 +10,8 @@ import {
 import { pipelineConfig } from './pipeline-env.mjs';
 import { getJobPublishBlockReason } from '../../src/lib/jobPublishQuality.js';
 import {
-  cleanCompanyForDedupe,
-  cleanTitleForDedupe,
+  buildCompanyExistingJobIndex,
+  getCompanyTitleDedupeKeys,
   normalizeUrlForCompare,
   extractCanonicalJobPostingId,
 } from '../../src/lib/companyCareerFetchAutomation.js';
@@ -202,7 +202,7 @@ export async function fetchExistingJobKeys(days = 0) {
   while (true) {
     let query = supabase
       .from(pipelineConfig.jobsTable)
-      .select('slug, apply_link, source_url, company, title, created_at')
+      .select('id, slug, apply_link, source_url, source_name, company, title, status, posted_at, created_at')
       .range(page * pageSize, (page + 1) * pageSize - 1);
 
     if (days > 0) {
@@ -220,61 +220,7 @@ export async function fetchExistingJobKeys(days = 0) {
     page += 1;
   }
 
-  const slugs = new Set();
-  const applyLinks = new Set();
-  const companyTitleKeys = new Set();
-  const jobPostingIds = new Set();
-
-  for (const row of allData || []) {
-    const slug = normalizeText(row.slug).toLowerCase();
-    if (slug) slugs.add(slug);
-
-    const apply = normalizeUrlForCompare(row.apply_link);
-    if (apply && !isInvalidApplyLink(apply)) {
-      applyLinks.add(apply);
-      applyLinks.add(apply.replace(/\/+$/, ''));
-      const id = extractCanonicalJobPostingId(apply);
-      if (id) jobPostingIds.add(id);
-    }
-
-    const source = normalizeUrlForCompare(row.source_url);
-    if (source && !isInvalidApplyLink(source)) {
-      applyLinks.add(source);
-      applyLinks.add(source.replace(/\/+$/, ''));
-      const id = extractCanonicalJobPostingId(source);
-      if (id) jobPostingIds.add(id);
-    }
-
-    const cleanComp = normalizeText(row.company).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    const cleanTitle = normalizeText(row.title).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    if (cleanComp && cleanTitle) {
-      companyTitleKeys.add(`${cleanComp}::${cleanTitle}`);
-    }
-
-    const canonicalComp = cleanCompanyForDedupe(row.company);
-    const canonicalTitle = cleanTitleForDedupe(row.title);
-    if (canonicalComp && canonicalTitle) {
-      companyTitleKeys.add(`${canonicalComp}::${canonicalTitle}`);
-    }
-
-    let tNorm = String(row.title || '').toLowerCase();
-    if (canonicalComp) {
-      const words = canonicalComp.split(/\s+/).filter((w) => w.length > 2);
-      for (const w of words) {
-        tNorm = tNorm.replace(new RegExp(`\\b${w}\\b`, 'gi'), ' ');
-      }
-    }
-    tNorm = tNorm
-      .replace(/\b(visakhapatnam|vishakhapatnam|vizag|vsp|andhra\s+pradesh|india)\b/gi, ' ')
-      .replace(/[()[\]{}|/\\-]+/g, ' ')
-      .replace(/[^a-z0-9]+/g, ' ')
-      .trim();
-    if (canonicalComp && tNorm) {
-      companyTitleKeys.add(`${canonicalComp}::${tNorm}`);
-    }
-  }
-
-  return { slugs, applyLinks, companyTitleKeys, jobPostingIds };
+  return buildCompanyExistingJobIndex(allData);
 }
 
 export function getJobDedupeKey(job) {
@@ -318,31 +264,8 @@ export function shouldSkipJob(job, existing) {
     return { skip: true, reason: 'missing title or company' };
   }
 
-  const cleanComp = company.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const cleanTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  if (cleanComp && cleanTitle && existing.companyTitleKeys.has(`${cleanComp}::${cleanTitle}`)) {
-    return { skip: true, reason: 'role already published for this company' };
-  }
-
-  const canonicalComp = cleanCompanyForDedupe(company);
-  const canonicalTitle = cleanTitleForDedupe(title);
-  if (canonicalComp && canonicalTitle && existing.companyTitleKeys.has(`${canonicalComp}::${canonicalTitle}`)) {
-    return { skip: true, reason: 'role already published for this company' };
-  }
-
-  let tNorm = title.toLowerCase();
-  if (canonicalComp) {
-    const words = canonicalComp.split(/\s+/).filter((w) => w.length > 2);
-    for (const w of words) {
-      tNorm = tNorm.replace(new RegExp(`\\b${w}\\b`, 'gi'), ' ');
-    }
-  }
-  tNorm = tNorm
-    .replace(/\b(visakhapatnam|vishakhapatnam|vizag|vsp|andhra\s+pradesh|india)\b/gi, ' ')
-    .replace(/[()[\]{}|/\\-]+/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-  if (canonicalComp && tNorm && existing.companyTitleKeys.has(`${canonicalComp}::${tNorm}`)) {
+  const titleKeys = getCompanyTitleDedupeKeys(company, title);
+  if (titleKeys.some((key) => existing.companyTitleKeys.has(key))) {
     return { skip: true, reason: 'role already published for this company' };
   }
 
@@ -352,6 +275,57 @@ export function shouldSkipJob(job, existing) {
   }
 
   return { skip: false, reason: '' };
+}
+
+/**
+ * Upgrade an existing third-party job (e.g. Naukri) to point directly to the company's
+ * official career portal, and archive any older third-party duplicates for that role.
+ */
+export async function upgradeThirdPartyJobToDirect(matches, directJob, careersUrl, supabaseOverride = null) {
+  if (!matches?.primary?.id) {
+    throw new Error('Cannot upgrade third-party job: missing primary record id.');
+  }
+  const applyLink = resolveApplyLink(directJob) || careersUrl;
+  if (!applyLink) {
+    throw new Error('Cannot upgrade third-party job: missing direct apply link.');
+  }
+
+  if (pipelineConfig.dryRun) {
+    return { dryRun: true, upgradedSlug: matches.primary.slug, archivedCount: matches.duplicatesToArchive?.length || 0 };
+  }
+
+  const supabase = supabaseOverride || getSupabaseAdmin();
+  const updatePayload = {
+    apply_link: applyLink,
+    source_name: 'Direct Company Website',
+    source_url: careersUrl || applyLink,
+  };
+  if (directJob.title && directJob.title.length > 3) {
+    updatePayload.title = directJob.title;
+  }
+
+  const { data: updated, error: updateErr } = await supabase
+    .from(pipelineConfig.jobsTable)
+    .update(updatePayload)
+    .eq('id', matches.primary.id)
+    .select('id, slug, title, apply_link, source_name')
+    .single();
+  if (updateErr) {
+    throw new Error(`Could not upgrade job ${matches.primary.slug}: ${updateErr.message}`);
+  }
+
+  const dupIds = (matches.duplicatesToArchive || []).map((d) => d.id).filter(Boolean);
+  if (dupIds.length > 0) {
+    const { error: archiveErr } = await supabase
+      .from(pipelineConfig.jobsTable)
+      .update({ status: 'archived' })
+      .in('id', dupIds);
+    if (archiveErr) {
+      throw new Error(`Upgraded primary job, but failed archiving duplicates: ${archiveErr.message}`);
+    }
+  }
+
+  return { updated, archivedCount: dupIds.length };
 }
 
 export async function publishJob(job, status = 'published') {

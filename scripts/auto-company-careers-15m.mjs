@@ -21,14 +21,17 @@ import {
   markCompanyLastFetched,
   fetchExistingJobKeysLinked,
   insertJobDirect,
+  getSupabaseClient,
 } from './lib/linked-db.mjs';
+import {
+  upgradeThirdPartyJobToDirect,
+} from './lib/pipeline-publish.mjs';
 import {
   scrapeVerifiedVizagPortal,
 } from '../supabase/functions/fetch-external-jobs/company-careers.ts';
 import {
-  cleanCompanyForDedupe,
-  cleanTitleForDedupe,
-  normalizeCompanyTitleKey,
+  getCompanyTitleDedupeKeys,
+  findUpgradeableThirdPartyMatches,
   normalizeUrlForCompare,
   extractCanonicalJobPostingId,
 } from '../src/lib/companyCareerFetchAutomation.js';
@@ -51,21 +54,6 @@ function isWithinActiveWindows() {
   const isEvening = hour >= 17 && hour < 22;
 
   return { active: isMorning || isEvening, hour, timeStr: istTime.toISOString().slice(11, 16) };
-}
-
-function normalizeTitleForCompare(title, companyName) {
-  let t = String(title || '').toLowerCase();
-  if (companyName) {
-    const compWords = companyName.toLowerCase().split(/\s+/).filter(w => w.length > 2);
-    for (const w of compWords) {
-      t = t.replace(new RegExp(`\\b${w}\\b`, 'gi'), ' ');
-    }
-  }
-  return t
-    .replace(/\b(visakhapatnam|vishakhapatnam|vizag|vsp|andhra\s+pradesh|india)\b/gi, ' ')
-    .replace(/[()[\]{}|/\\-]+/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
 }
 
 function isJobOlderThan30Days(job) {
@@ -129,25 +117,6 @@ async function processCompany(company) {
       continue;
     }
 
-    // Deduplication checks
-    const ctKey = normalizeCompanyTitleKey(company.name, title);
-    const cleanComp = cleanCompanyForDedupe(company.name);
-    const cleanTit = cleanTitleForDedupe(title);
-    const canonicalKey = cleanComp && cleanTit ? `${cleanComp}::${cleanTit}` : '';
-    const normTit = normalizeTitleForCompare(title, company.name);
-    const normKey = cleanComp && normTit ? `${cleanComp}::${normTit}` : '';
-
-    if (
-      (ctKey && existing.companyTitleKeys.has(ctKey)) ||
-      (canonicalKey && existing.companyTitleKeys.has(canonicalKey)) ||
-      (normKey && existing.companyTitleKeys.has(normKey))
-    ) {
-      log(`  [SKIP] "${title}" -> Role already published for this company`);
-      report.skipped++;
-      report.details.push({ title, reason: 'Duplicate company title key' });
-      continue;
-    }
-
     const applyNorm = normalizeUrlForCompare(rawJob.apply_link);
     if (applyNorm && (existing.applyLinks.has(applyNorm) || existing.applyLinks.has(applyNorm.replace(/\/+$/, '')))) {
       log(`  [SKIP] "${title}" -> Apply link already in database`);
@@ -161,6 +130,42 @@ async function processCompany(company) {
       log(`  [SKIP] "${title}" -> Job posting ID already in database (${postingId})`);
       report.skipped++;
       report.details.push({ title, reason: 'Duplicate job posting ID' });
+      continue;
+    }
+
+    // Deduplication checks (prioritize Direct Company Website over Naukri/third-party portals)
+    const titleKeys = getCompanyTitleDedupeKeys(company.name, title);
+    if (titleKeys.some((k) => existing.companyTitleKeys.has(k))) {
+      const upgradeMatches = findUpgradeableThirdPartyMatches(
+        { ...rawJob, company: company.name, title },
+        company.verified_careers_url,
+        existing,
+      );
+      if (upgradeMatches) {
+        try {
+          const { updated, archivedCount } = await upgradeThirdPartyJobToDirect(
+            upgradeMatches,
+            { ...rawJob, company: company.name, title },
+            company.verified_careers_url,
+            getSupabaseClient(),
+          );
+          log(`  [UPGRADED TO DIRECT] "${title}" -> /jobs/${updated.slug} (archived ${archivedCount} third-party duplicate(s))`);
+          if (applyNorm) existing.applyLinks.add(applyNorm);
+          if (postingId) existing.jobPostingIds.add(postingId);
+          for (const k of titleKeys) existing.companyTitleMatches?.delete(k);
+          report.published++;
+          report.details.push({ title, slug: updated.slug, status: 'upgraded_to_direct', archivedDuplicates: archivedCount });
+        } catch (upErr) {
+          log(`  [SKIP] "${title}" -> Upgrade warning: ${upErr.message}`);
+          report.skipped++;
+          report.details.push({ title, reason: 'Upgrade failed' });
+        }
+        continue;
+      }
+
+      log(`  [SKIP] "${title}" -> Role already published for this company`);
+      report.skipped++;
+      report.details.push({ title, reason: 'Duplicate company title key' });
       continue;
     }
 
@@ -185,8 +190,7 @@ async function processCompany(company) {
       existing.slugs.add(rewritten.slug.toLowerCase());
       if (applyNorm) existing.applyLinks.add(applyNorm);
       if (postingId) existing.jobPostingIds.add(postingId);
-      if (ctKey) existing.companyTitleKeys.add(ctKey);
-      if (canonicalKey) existing.companyTitleKeys.add(canonicalKey);
+      for (const k of titleKeys) existing.companyTitleKeys.add(k);
 
       report.published++;
       report.details.push({ title: rewritten.title, slug: rewritten.slug, status: 'published' });

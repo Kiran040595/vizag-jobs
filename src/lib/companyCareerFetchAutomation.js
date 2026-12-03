@@ -172,10 +172,72 @@ export function isRecentActiveJobForTitleDedupe(row, maxAgeDays = 30) {
   return Date.now() - ts <= windowMs;
 }
 
+const THIRD_PARTY_JOB_DOMAINS =
+  /(?:^|\.)(naukri\.com|linkedin\.com|indeed\.com|indeed\.co\.in|glassdoor\.co\.in|glassdoor\.com|foundit\.in|shine\.com|monsterindia\.com|apna\.co|internshala\.com|hirist\.tech|hirist\.com|timesjobs\.com|freshersworld\.com|instahyre\.com|wellfound\.com)$/i;
+
+export function isThirdPartyJobRecord(row) {
+  const sourceName = String(row?.source_name || '').trim();
+  if (sourceName && sourceName.toLowerCase() === 'direct company website') {
+    return false;
+  }
+  const applyRaw = String(row?.apply_link || row?.source_url || '').trim();
+  if (applyRaw) {
+    try {
+      const host = new URL(applyRaw).hostname.replace(/^www\./, '');
+      if (THIRD_PARTY_JOB_DOMAINS.test(host)) return true;
+    } catch { /* ignore invalid url */ }
+  }
+  return Boolean(sourceName) && sourceName.toLowerCase() !== 'direct company website';
+}
+
+export function getCompanyTitleDedupeKeys(company, title) {
+  const keys = new Set();
+  const ctKey = normalizeCompanyTitleKey(company, title);
+  if (ctKey) keys.add(ctKey);
+
+  const canonicalCompany = cleanCompanyForDedupe(company);
+  const canonicalTitle = cleanTitleForDedupe(title);
+  if (canonicalCompany && canonicalTitle) {
+    keys.add(`${canonicalCompany}::${canonicalTitle}`);
+  }
+
+  let tNorm = String(title || '').toLowerCase();
+  if (canonicalCompany) {
+    const words = canonicalCompany.split(/\s+/).filter((w) => w.length > 2);
+    for (const w of words) {
+      tNorm = tNorm.replace(new RegExp(`\\b${w}\\b`, 'gi'), ' ');
+    }
+  }
+  tNorm = tNorm
+    .replace(/\b(visakhapatnam|vishakhapatnam|vizag|vsp|andhra\s+pradesh|india)\b/gi, ' ')
+    .replace(/[()[\]{}|/\\-]+/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  if (canonicalCompany && tNorm) {
+    keys.add(`${canonicalCompany}::${tNorm}`);
+    const expanded = tNorm
+      .replace(/\bhr\b/g, 'human resources')
+      .replace(/\bsr\b/g, 'senior')
+      .replace(/\bjr\b/g, 'junior')
+      .replace(/\basst\b/g, 'assistant');
+    const tokenSet = [...new Set(
+      expanded
+        .split(/\s+/)
+        .filter((w) => w.length > 1 && !['at', 'in', 'for', 'the', 'and', 'of', 'jobs', 'job'].includes(w)),
+    )].sort();
+    if (tokenSet.length > 0) {
+      keys.add(`${canonicalCompany}::ts:${tokenSet.join(' ')}`);
+    }
+  }
+
+  return [...keys];
+}
+
 export function buildCompanyExistingJobIndex(existingJobs = []) {
   const slugs = new Set();
   const applyLinks = new Set();
   const companyTitleKeys = new Set();
+  const companyTitleMatches = new Map();
   const jobPostingIds = new Set();
 
   for (const row of existingJobs || []) {
@@ -202,35 +264,59 @@ export function buildCompanyExistingJobIndex(existingJobs = []) {
       continue;
     }
 
-    const ctKey = normalizeCompanyTitleKey(row?.company, row?.title);
-    if (ctKey) {
-      companyTitleKeys.add(ctKey);
-    }
-
-    const canonicalCompany = cleanCompanyForDedupe(row?.company);
-    const canonicalTitle = cleanTitleForDedupe(row?.title);
-    if (canonicalCompany && canonicalTitle) {
-      companyTitleKeys.add(`${canonicalCompany}::${canonicalTitle}`);
-    }
-
-    let tNorm = String(row?.title || '').toLowerCase();
-    if (canonicalCompany) {
-      const words = canonicalCompany.split(/\s+/).filter((w) => w.length > 2);
-      for (const w of words) {
-        tNorm = tNorm.replace(new RegExp(`\\b${w}\\b`, 'gi'), ' ');
-      }
-    }
-    tNorm = tNorm
-      .replace(/\b(visakhapatnam|vishakhapatnam|vizag|vsp|andhra\s+pradesh|india)\b/gi, ' ')
-      .replace(/[()[\]{}|/\\-]+/g, ' ')
-      .replace(/[^a-z0-9]+/g, ' ')
-      .trim();
-    if (canonicalCompany && tNorm) {
-      companyTitleKeys.add(`${canonicalCompany}::${tNorm}`);
+    const keys = getCompanyTitleDedupeKeys(row?.company, row?.title);
+    for (const key of keys) {
+      companyTitleKeys.add(key);
+      if (!companyTitleMatches.has(key)) companyTitleMatches.set(key, []);
+      companyTitleMatches.get(key).push(row);
     }
   }
 
-  return { slugs, applyLinks, companyTitleKeys, jobPostingIds };
+  return { slugs, applyLinks, companyTitleKeys, companyTitleMatches, jobPostingIds };
+}
+
+/**
+ * If an incoming Direct Company Website job matches active third-party job(s) (e.g. Naukri)
+ * and no Direct Company Website posting exists yet for that role, return the match(es)
+ * so callers can upgrade the listing to point directly to the official career portal.
+ */
+export function findUpgradeableThirdPartyMatches(job, companyCareersUrl, existingIndex) {
+  if (!job?.title || !job?.company || !existingIndex?.companyTitleMatches) return null;
+  const applyRaw = resolveCompanyJobApplyLink(job, companyCareersUrl);
+  if (!applyRaw || isThirdPartyJobRecord({ source_name: 'Direct Company Website', apply_link: applyRaw })) {
+    return null;
+  }
+
+  const incomingPostingId = extractCanonicalJobPostingId(applyRaw) || extractCanonicalJobPostingId(job?.source_url);
+  if (incomingPostingId && existingIndex?.jobPostingIds?.has(incomingPostingId)) {
+    return null;
+  }
+
+  const keys = getCompanyTitleDedupeKeys(job.company, job.title);
+  const seen = new Map();
+  for (const key of keys) {
+    for (const row of existingIndex.companyTitleMatches.get(key) || []) {
+      const rowKey = String(row?.id || row?.slug || row?.apply_link || '');
+      if (rowKey && !seen.has(rowKey)) seen.set(rowKey, row);
+    }
+  }
+
+  const matches = [...seen.values()];
+  if (matches.length === 0) return null;
+  if (matches.some((m) => !isThirdPartyJobRecord(m))) {
+    return null;
+  }
+
+  matches.sort((a, b) => {
+    const ta = Date.parse(b?.created_at || b?.posted_at || '') || 0;
+    const tb = Date.parse(a?.created_at || a?.posted_at || '') || 0;
+    return ta - tb;
+  });
+
+  return {
+    primary: matches[0],
+    duplicatesToArchive: matches.slice(1),
+  };
 }
 
 /**
@@ -270,31 +356,9 @@ export function shouldSkipCompanyCareerJob(job, companyCareersUrl, existingIndex
     return { skip: true, reason: 'slug already in database' };
   }
 
-  // 3. Company & Title check (exact, canonical, and location-stripped)
-  const ctKey = normalizeCompanyTitleKey(company, title);
-  const canonicalCompany = cleanCompanyForDedupe(company);
-  const canonicalTitle = cleanTitleForDedupe(title);
-  const canonicalKey = canonicalCompany && canonicalTitle ? `${canonicalCompany}::${canonicalTitle}` : '';
-
-  let normTitle = title.toLowerCase();
-  if (canonicalCompany) {
-    const words = canonicalCompany.split(/\s+/).filter((w) => w.length > 2);
-    for (const w of words) {
-      normTitle = normTitle.replace(new RegExp(`\\b${w}\\b`, 'gi'), ' ');
-    }
-  }
-  normTitle = normTitle
-    .replace(/\b(visakhapatnam|vishakhapatnam|vizag|vsp|andhra\s+pradesh|india)\b/gi, ' ')
-    .replace(/[()[\]{}|/\\-]+/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-  const normKey = canonicalCompany && normTitle ? `${canonicalCompany}::${normTitle}` : '';
-
-  if (
-    (ctKey && existingIndex?.companyTitleKeys?.has(ctKey)) ||
-    (canonicalKey && existingIndex?.companyTitleKeys?.has(canonicalKey)) ||
-    (normKey && existingIndex?.companyTitleKeys?.has(normKey))
-  ) {
+  // 3. Company & Title check (exact, canonical, location-stripped, and token-sorted)
+  const titleKeys = getCompanyTitleDedupeKeys(company, title);
+  if (titleKeys.some((key) => existingIndex?.companyTitleKeys?.has(key))) {
     return { skip: true, reason: 'role already published for this company' };
   }
 

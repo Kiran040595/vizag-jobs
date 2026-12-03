@@ -1,5 +1,17 @@
 # Screen, functionality and mobile UI tracker
 
+## QA-2026-12-03-Prioritize-Direct-Company-Jobs-Over-Naukri
+
+- Scope: Direct-over-third-party prioritization, word-order title deduplication, and Brandix duplicate cleanup (`src/lib/companyCareerFetchAutomation.js`, `scripts/lib/pipeline-publish.mjs`, `scripts/lib/linked-db.mjs`, `scripts/auto-company-careers.mjs`, `scripts/auto-company-careers-15m.mjs`, `tests/company-career-fetch.test.mjs`).
+- Changes delivered:
+  - **Shared Title Deduplication & Word-Order Normalization (`getCompanyTitleDedupeKeys`)**: Added token-sorted + shorthand-expanded (`hr` → `human resources`, `sr`/`jr`/`asst`) title dedupe keys and reused them across `buildCompanyExistingJobIndex`, `shouldSkipCompanyCareerJob`, `scripts/lib/pipeline-publish.mjs`, and `scripts/auto-company-careers-15m.mjs` so flipped titles (`Technical Executive` vs `Executive - Technical`, `HR Executive` vs `Executive - Human Resources`, `Production Executive` vs `Executive - Production`) deduplicate cleanly across Direct and Naukri pipelines.
+  - **Prioritize Direct Company Website Over Naukri/Third-Party Portals**: Added `isThirdPartyJobRecord`, `findUpgradeableThirdPartyMatches`, and `upgradeThirdPartyJobToDirect` so when an official company portal scrape matches active third-party job(s) (e.g. Naukri/LinkedIn) with no Direct listing yet, `auto-company-careers.mjs` and `auto-company-careers-15m.mjs` upgrade the existing listing in-place (`apply_link`, `source_name = 'Direct Company Website'`, `source_url`) and archive older third-party duplicates.
+  - **Brandix Production Cleanup**: Upgraded 6 active Brandix listings (`Senior Executive - Projects`, `Executive - Projects`, `Senior Executive - Engineering`, `Senior Executive — Environmental & Sustainability`, `Executive - Production`, `Executive - Industrial Engineering`) to their official `careers.brandix.com` links (`Direct Company Website`) and archived 38 stale (>30d) or duplicate Naukri/LinkedIn Brandix rows, leaving 21 unique published Brandix roles (20 Direct Company Website + 1 active Naukri `Graduate Trainee`).
+- Verification:
+  - `node --test tests/company-career-fetch.test.mjs`: 71/71 subtests passed (including word-order title matching and Direct-over-Naukri upgrade tests).
+  - `npm run lint`: 0 errors, 0 warnings.
+  - `npx vite build`: compiled cleanly in 6.90s.
+
 ## QA-2026-12-03-Brandix-And-Verified-Portals-Full-Extraction-Fix
 
 - Scope: Verified company career portal extraction and deduplication (`supabase/functions/fetch-external-jobs/company-careers.ts`, `supabase/functions/fetch-external-jobs/index.ts`, `scripts/auto-company-careers.mjs`, `src/lib/companyCareerFetchAutomation.js`, `scripts/lib/linked-db.mjs`, `tests/company-career-fetch.test.mjs`).

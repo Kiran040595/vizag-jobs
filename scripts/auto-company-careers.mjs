@@ -19,6 +19,7 @@ import { applyLocalEnv, pipelineConfig } from './lib/pipeline-env.mjs';
 import {
   fetchExistingJobKeys,
   publishJob,
+  upgradeThirdPartyJobToDirect,
 } from './lib/pipeline-publish.mjs';
 import {
   getEligibleVerifiedCompanies,
@@ -26,13 +27,12 @@ import {
   getSupabaseClient,
 } from './lib/linked-db.mjs';
 import {
-  cleanCompanyForDedupe,
-  cleanTitleForDedupe,
-  normalizeCompanyTitleKey,
+  extractCanonicalJobPostingId,
+  findUpgradeableThirdPartyMatches,
+  getCompanyTitleDedupeKeys,
   normalizeUrlForCompare,
   shouldSkipCompanyCareerJob,
-} from '../src/lib/companyCareerFetchAutomation.js';
-import {
+} from '../src/lib/companyCareerFetchAutomation.js';import {
   parseWorkdayPortalUrl,
   scrapeWorkdayCareerPortal,
   resolveCanonicalCareerPortalUrl,
@@ -456,8 +456,43 @@ async function main() {
           apply_link: rawJob.apply_link || effectiveCareersUrl,
         };
 
-        const { skip, reason } = shouldSkipCompanyCareerJob(job, company.careers_url, existing);
+        const titleKeys = getCompanyTitleDedupeKeys(job.company, job.title);
+        const { skip, reason } = shouldSkipCompanyCareerJob(job, effectiveCareersUrl, existing);
         if (skip) {
+          if (/role already published/i.test(reason)) {
+            const upgradeMatches = findUpgradeableThirdPartyMatches(job, effectiveCareersUrl, existing);
+            if (upgradeMatches) {
+              if (isDryRun) {
+                log(`  [DRY-RUN WOULD UPGRADE TO DIRECT] "${job.title}" -> /jobs/${upgradeMatches.primary.slug}`);
+                companyReport.published += 1;
+                report.publishedJobs += 1;
+                companyReport.jobs.push({ title: job.title, slug: upgradeMatches.primary.slug, status: 'dry_run_upgraded' });
+                for (const k of titleKeys) existing.companyTitleMatches?.delete(k);
+                continue;
+              }
+              try {
+                const { updated, archivedCount } = await upgradeThirdPartyJobToDirect(
+                  upgradeMatches,
+                  job,
+                  effectiveCareersUrl,
+                );
+                log(`  [UPGRADED TO DIRECT] "${updated.title}" -> /jobs/${updated.slug} (archived ${archivedCount} third-party duplicate(s))`);
+                companyReport.published += 1;
+                report.publishedJobs += 1;
+                companyReport.jobs.push({ title: updated.title, slug: updated.slug, status: 'upgraded_to_direct' });
+                if (updated.apply_link) {
+                  existing.applyLinks.add(normalizeUrlForCompare(updated.apply_link));
+                  const postingId = extractCanonicalJobPostingId(updated.apply_link);
+                  if (postingId) existing.jobPostingIds?.add(postingId);
+                }
+                for (const k of titleKeys) existing.companyTitleMatches?.delete(k);
+                continue;
+              } catch (upErr) {
+                log(`  [SKIP] "${job.title}" -> Upgrade warning: ${upErr.message}`);
+              }
+            }
+          }
+
           log(`  [SKIP] "${job.title}" -> ${reason}`);
           companyReport.skipped += 1;
           report.skippedJobs += 1;
@@ -465,40 +500,35 @@ async function main() {
           continue;
         }
 
-        const ctKey = normalizeCompanyTitleKey(job.company, job.title);
-
-          const canonicalComp = cleanCompanyForDedupe(job.company);
-          const canonicalTitle = cleanTitleForDedupe(job.title);
-          const canonicalKey = canonicalComp && canonicalTitle ? `${canonicalComp}::${canonicalTitle}` : '';
-
-          if (isDryRun) {
-            log(`  [DRY-RUN WOULD PUBLISH] "${job.title}" (${job.location})`);
+        if (isDryRun) {
+          log(`  [DRY-RUN WOULD PUBLISH] "${job.title}" (${job.location})`);
+          companyReport.published += 1;
+          report.publishedJobs += 1;
+          companyReport.jobs.push({ title: job.title, status: 'dry_run_published' });
+          for (const k of titleKeys) existing.companyTitleKeys.add(k);
+        } else {
+          try {
+            const inserted = await publishJob(job, 'published');
+            log(`  [PUBLISHED] "${inserted.title}" -> /jobs/${inserted.slug}`);
             companyReport.published += 1;
             report.publishedJobs += 1;
-            companyReport.jobs.push({ title: job.title, status: 'dry_run_published' });
-            if (ctKey) existing.companyTitleKeys.add(ctKey);
-            if (canonicalKey) existing.companyTitleKeys.add(canonicalKey);
-          } else {
-            try {
-              const inserted = await publishJob(job, 'published');
-              log(`  [PUBLISHED] "${inserted.title}" -> /jobs/${inserted.slug}`);
-              companyReport.published += 1;
-              report.publishedJobs += 1;
-              companyReport.jobs.push({ title: inserted.title, slug: inserted.slug, status: 'published' });
+            companyReport.jobs.push({ title: inserted.title, slug: inserted.slug, status: 'published' });
 
-              // Add to in-memory set to prevent duplicate within the same run
-              if (inserted.slug) existing.slugs.add(inserted.slug.toLowerCase());
-              if (inserted.apply_link) existing.applyLinks.add(normalizeUrlForCompare(inserted.apply_link));
-              if (ctKey) existing.companyTitleKeys.add(ctKey);
-              if (canonicalKey) existing.companyTitleKeys.add(canonicalKey);
-            } catch (pubErr) {
+            // Add to in-memory set to prevent duplicate within the same run
+            if (inserted.slug) existing.slugs.add(inserted.slug.toLowerCase());
+            if (inserted.apply_link) {
+              existing.applyLinks.add(normalizeUrlForCompare(inserted.apply_link));
+              const postingId = extractCanonicalJobPostingId(inserted.apply_link);
+              if (postingId) existing.jobPostingIds?.add(postingId);
+            }
+            for (const k of titleKeys) existing.companyTitleKeys.add(k);
+          } catch (pubErr) {
             log(`  [ERROR PUBLISHING] "${job.title}": ${pubErr.message}`);
             companyReport.skipped += 1;
             report.skippedJobs += 1;
             companyReport.jobs.push({ title: job.title, status: 'error', reason: pubErr.message });
           }
-        }
-      }
+        }      }
     } catch (compErr) {
       log(`Error processing ${company.name}: ${compErr.message}`);
       companyReport.error = compErr.message;
