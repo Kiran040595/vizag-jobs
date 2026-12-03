@@ -146,6 +146,9 @@ export default function JobApplicationCard({
   job = null,
   isAdmin = false,
   onManagePayment = null,
+  selectable = false,
+  isSelected = false,
+  onToggleSelect = null,
 }) {
   const snapshot = application.profileSnapshot || {};
   const isCandidateStarred = Boolean(
@@ -576,15 +579,31 @@ export default function JobApplicationCard({
   return (
     <article
       className={`min-w-0 break-words [&_input]:min-w-0 [&_input]:text-base [&_select]:min-w-0 [&_select]:max-w-full [&_select]:text-base [&_textarea]:text-base overflow-hidden rounded-2xl border bg-white shadow-xs transition hover:shadow-md ${
-        isCandidateStarred
-          ? 'border-amber-300 ring-2 ring-amber-200/70 bg-gradient-to-b from-amber-50/20 to-white shadow-amber-100/50'
-          : 'border-slate-200/90 hover:border-slate-300'
+        isSelected
+          ? 'border-emerald-400 ring-2 ring-emerald-200/80 bg-gradient-to-b from-emerald-50/20 to-white'
+          : isCandidateStarred
+            ? 'border-amber-300 ring-2 ring-amber-200/70 bg-gradient-to-b from-amber-50/20 to-white shadow-amber-100/50'
+            : 'border-slate-200/90 hover:border-slate-300'
       }`}
     >
       {/* Top Header Card Bar */}
       <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
         {/* Candidate Avatar & Identity */}
         <div className="flex min-w-0 items-center gap-3">
+          {selectable ? (
+            <label
+              className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white transition hover:border-emerald-400 hover:bg-emerald-50/50"
+              title={isSelected ? `Deselect ${candidateName}` : `Select ${candidateName} for WhatsApp outreach`}
+            >
+              <input
+                type="checkbox"
+                checked={isSelected}
+                onChange={() => onToggleSelect?.(application.id)}
+                aria-label={`Select ${candidateName}`}
+                className="h-5 w-5 rounded border-slate-300 accent-emerald-600"
+              />
+            </label>
+          ) : null}
           <div
             className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${avatarGradient} text-sm font-black text-white shadow-xs`}
           >
