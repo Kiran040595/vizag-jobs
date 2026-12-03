@@ -153,6 +153,25 @@ export function resolveCompanyJobApplyLink(job, fallbackCareersUrl = '') {
   return !apply || INVALID_APPLY_TOKENS.test(apply) ? '' : apply;
 }
 
+const TITLE_DEDUPE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function isRecentActiveJobForTitleDedupe(row, maxAgeDays = 30) {
+  const status = String(row?.status || '').trim().toLowerCase();
+  if (status === 'archived' || status === 'rejected') {
+    return false;
+  }
+  const refDate = row?.posted_at || row?.created_at;
+  if (!refDate) {
+    return true;
+  }
+  const ts = Date.parse(refDate);
+  if (!Number.isFinite(ts)) {
+    return true;
+  }
+  const windowMs = maxAgeDays > 0 ? maxAgeDays * 24 * 60 * 60 * 1000 : TITLE_DEDUPE_WINDOW_MS;
+  return Date.now() - ts <= windowMs;
+}
+
 export function buildCompanyExistingJobIndex(existingJobs = []) {
   const slugs = new Set();
   const applyLinks = new Set();
@@ -177,6 +196,10 @@ export function buildCompanyExistingJobIndex(existingJobs = []) {
       applyLinks.add(source.replace(/\/+$/, ''));
       const postingId = extractCanonicalJobPostingId(source);
       if (postingId) jobPostingIds.add(postingId);
+    }
+
+    if (!isRecentActiveJobForTitleDedupe(row)) {
+      continue;
     }
 
     const ctKey = normalizeCompanyTitleKey(row?.company, row?.title);
@@ -443,6 +466,7 @@ export async function optimizeSingleCompanyJob({
     source_name: 'Direct Company Website',
     source_url: careersUrl,
     apply_link: resolveCompanyJobApplyLink(recovered, careersUrl),
+    posted_at: recovered.posted_at || job?.posted_at,
     seo_optimized: true,
   };
 }
@@ -635,6 +659,16 @@ export async function runSingleCompanyCareerPipeline({
         error: errMsg,
       });
       continue;
+    }
+
+    if (job.slug && existingIndex?.slugs?.has(String(job.slug).trim().toLowerCase())) {
+      const refIso = String(job.posted_at || '').trim() || new Date().toISOString();
+      const dateSuffix = /^\d{4}-\d{2}-\d{2}/.test(refIso)
+        ? refIso.slice(0, 10)
+        : new Date().toISOString().slice(0, 10);
+      if (!String(job.slug).endsWith(`-${dateSuffix}`)) {
+        job = { ...job, slug: `${job.slug}-${dateSuffix}` };
+      }
     }
 
     const postCheck = shouldSkipCompanyCareerJob(job, careersUrl, existingIndex);

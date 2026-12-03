@@ -22,6 +22,7 @@ export type ExtractedCompanyCareerJob = {
   is_fresher?: boolean;
   salary?: string;
   apply_link?: string;
+  posted_at?: string;
   short_description?: string;
   description?: string;
   responsibilities?: string[];
@@ -270,7 +271,20 @@ export function parseSuccessFactorsVizagJobs(html: string, baseUrl: string, comp
     if (!href || !location || !/\bvisakhapatnam\b/i.test(location)) continue;
     const apply = new URL(href.replace(/&amp;/g, '&'), baseUrl);
     if (apply.origin !== new URL(baseUrl).origin || !apply.pathname.startsWith('/job/')) continue;
-    jobs.push({ title: htmlToCleanMarkdown(anchor?.[2] || '', baseUrl), company, location, apply_link: apply.href });
+    const dateRaw = row.match(/<span\b[^>]*class=["'][^"']*\bjobDate\b[^"']*["'][^>]*>\s*([^<]+)/i)?.[1]?.trim();
+    const parsedDate = dateRaw
+      ? Date.parse(/\b(UTC|GMT|[+-]\d{2}:?\d{2})\b/i.test(dateRaw) ? dateRaw : `${dateRaw} UTC`)
+      : NaN;
+    const posted_at = Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : undefined;    const facilityRaw = row.match(/<span\b[^>]*class=["'][^"']*\bjobFacility\b[^"']*["'][^>]*>\s*([^<]+)/i)?.[1]?.trim();
+    const category = facilityRaw && !/^all$/i.test(facilityRaw) ? decodeHtmlEntities(facilityRaw) : undefined;
+    jobs.push({
+      title: htmlToCleanMarkdown(anchor?.[2] || '', baseUrl),
+      company,
+      location,
+      apply_link: apply.href,
+      ...(category ? { category } : {}),
+      ...(posted_at ? { posted_at } : {}),
+    });
   }
   return jobs;
 }
@@ -1064,13 +1078,44 @@ export async function scrapeVerifiedVizagPortal(url: string, company: string) {
     }).filter((j: ExtractedCompanyCareerJob) => j.title && j.description.length >= 80);
     return { content: JSON.stringify({ jobs }), structuredJobs: jobs, count: jobs.length, resolvedUrl: url, source: 'direct_portal' as const };
   }
-  const rows = celestinfo ? [...new Set([...html.matchAll(/href=["'](https:\/\/nebula\.celestinfo\.com\/careers\/[^"'?]+)\/apply(?:\?[^"']*)?["']/gi)].map((m) => m[1]))]
+  let rows = celestinfo ? [...new Set([...html.matchAll(/href=["'](https:\/\/nebula\.celestinfo\.com\/careers\/[^"'?]+)\/apply(?:\?[^"']*)?["']/gi)].map((m) => m[1]))]
     .map((apply_link) => ({ apply_link, company } as ExtractedCompanyCareerJob)) : marriott || accor ? [...new Set([...html.matchAll(/href=["'](\/[^"']*\/job\/[^"']+)["']/g)].map((m) => new URL(m[1], url).href))]
     .map((apply_link) => ({ apply_link, company } as ExtractedCompanyCareerJob)) : idfc ? parseConduentSearchJobs(html, { company, baseUrl: 'https://careers.idfcfirst.bank.in/in/en' }) : phenom ? parseConduentSearchJobs(html, { company, baseUrl: 'https://careers.phenom.com/global/en' }) : successFactors ? parseSuccessFactorsVizagJobs(html, url, company) : fluentgrid ?
     [...new Set([...html.matchAll(/href=["'](https:\/\/fluentgrid\.com\/jobs\/[^"'#]+)["']/g)].map((m) => m[1]))]
       .map((apply_link) => ({ apply_link, company } as ExtractedCompanyCareerJob)) :
     [...new Set([...html.matchAll(/href=["'](https:\/\/jobs\.smartrecruiters\.com\/WNSGlobalServices144\/[^"']+)["']/g)].map((m) => m[1]))]
       .map((apply_link) => ({ apply_link, company } as ExtractedCompanyCareerJob));
+  if (successFactors) {
+    const totalMatch = html.match(/Results\s*<b>\s*1\s*[?-]\s*\d+\s*<\/b>\s*of\s*<b>\s*(\d+)\s*<\/b>/i);
+    const totalResults = totalMatch ? parseInt(totalMatch[1], 10) : rows.length;
+    const seenApplyLinks = new Set(rows.map((r) => r.apply_link));
+    const rawRowCount = (html.match(/<tr\b[^>]*class=["'][^"']*\bdata-row\b/gi) || []).length;
+    const pageStep = rawRowCount || rows.length;
+    if (pageStep > 0 && Number.isFinite(totalResults) && totalResults > pageStep && !parsedUrl.searchParams.has('startrow')) {
+      for (let startRow = pageStep, pageCount = 1; startRow < totalResults && pageCount < 4; startRow += pageStep, pageCount += 1) {
+        try {
+          const nextUrl = new URL(url);
+          nextUrl.searchParams.set('startrow', String(startRow));
+          const nextRes = await fetch(nextUrl.toString(), { signal: AbortSignal.timeout(15000) });
+          if (!nextRes.ok) break;
+          const nextHtml = await nextRes.text();
+          const nextRows = parseSuccessFactorsVizagJobs(nextHtml, nextUrl.toString(), company);
+          if (nextRows.length === 0) break;
+          for (const nextRow of nextRows) {
+            if (!seenApplyLinks.has(nextRow.apply_link)) {
+              seenApplyLinks.add(nextRow.apply_link);
+              rows.push(nextRow);
+            }
+          }
+        } catch { break; }
+      }
+    }
+    rows = [...rows].sort((a, b) => {
+      const ta = a.posted_at ? Date.parse(a.posted_at) : 0;
+      const tb = b.posted_at ? Date.parse(b.posted_at) : 0;
+      return tb - ta;
+    });
+  }
   const jobs: ExtractedCompanyCareerJob[] = [];
   // Bounded batches avoid overloading the employer's public site.
   for (let i = 0; i < rows.length; i += 4) {
@@ -1090,7 +1135,19 @@ export async function scrapeVerifiedVizagPortal(url: string, company: string) {
         const response = await fetch(row.apply_link!, { signal: AbortSignal.timeout(15000) });
         if (!response.ok) return null;
         const detail = await response.text();
-        let description = htmlToCleanMarkdown(detail, row.apply_link!).slice(0, 20000);
+        let detailForMarkdown = detail;
+        if (successFactors) {
+          const jobDisplayMatch = detail.match(/<div\b[^>]*class=["'][^"']*\bjobDisplay(?:Shell)?\b[^"']*["'][^>]*>([\s\S]*?)(?=<div\b[^>]*(?:id=["']footer["']|class=["'][^"']*\bfooter\b)|<footer\b|$)/i);
+          if (jobDisplayMatch && jobDisplayMatch[0].length > 80) {
+            detailForMarkdown = jobDisplayMatch[0];
+          }
+          if (!row.posted_at) {
+            const metaPosted = detail.match(/<meta\b[^>]*itemprop=["']datePosted["'][^>]*content=["']([^"']+)["']/i)?.[1]?.trim();
+            const parsedMeta = metaPosted ? Date.parse(metaPosted) : NaN;
+            if (Number.isFinite(parsedMeta)) row.posted_at = new Date(parsedMeta).toISOString();
+          }
+        }
+        let description = htmlToCleanMarkdown(detailForMarkdown, row.apply_link!).slice(0, 20000);
         let title = row.title;
         let location = row.location;
         if (idfc || phenom) {

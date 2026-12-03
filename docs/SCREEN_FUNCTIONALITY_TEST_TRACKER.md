@@ -1,5 +1,22 @@
 # Screen, functionality and mobile UI tracker
 
+## QA-2026-12-03-Brandix-And-Verified-Portals-Full-Extraction-Fix
+
+- Scope: Verified company career portal extraction and deduplication (`supabase/functions/fetch-external-jobs/company-careers.ts`, `supabase/functions/fetch-external-jobs/index.ts`, `scripts/auto-company-careers.mjs`, `src/lib/companyCareerFetchAutomation.js`, `scripts/lib/linked-db.mjs`, `tests/company-career-fetch.test.mjs`).
+- Root causes diagnosed on Brandix (`https://careers.brandix.com/search/?q=&locationsearch=Visakhapatnam`, 21 live openings on Dec 3, 2026):
+  1. **Gemini Truncation on Verified Portals**: `fetch-external-jobs/index.ts` (`mode: 'company_careers'`) and `scripts/auto-company-careers.mjs` still routed `scraped.content` through Gemini even when `scrapeVerifiedVizagPortal()` already returned complete `structuredJobs`, hitting the `48,000`-char prompt cap (`MAX_CAREER_PAGE_CHARS`, cutting Brandix's 21 jobs down to 9) and `4096`/`6144` output-token caps while bypassing the `structuredJobs` fallback whenever Gemini returned >=1 job.
+  2. **Stale (>30d) & Archived Title Blocking**: `buildCompanyExistingJobIndex` and `fetchExistingJobKeysLinked` indexed all historical/archived rows into `companyTitleKeys`, permanently blocking new SuccessFactors requisitions with recurring titles (e.g. `Executive - Engineering` `62042544` blocked by Nov 2 `45661044`) and risking slug collisions when `posted_at` was absent.
+  3. **SuccessFactors Metadata & Pagination**: `parseSuccessFactorsVizagJobs` did not extract `jobDate` (`posted_at`) or `jobFacility`, did not paginate `startrow`, and included repetitive site header/footer navigation in detail descriptions.
+  4. **7-Day Cooldown & Local `.env` Runner**: `Brandix` had `last_fetched_at = 2026-12-02 08:08:53+00` (before Dec 2 afternoon & Dec 3 postings), locking automated runs until Dec 9; additionally, local `scripts/auto-company-careers-15m.mjs` failed with `ECONNREFUSED 127.0.0.1:54321` because `.env`/`.env.local` point `SUPABASE_URL` to local Supabase.
+- Fixes implemented:
+  - Bypassed redundant Gemini extraction in `fetch-external-jobs/index.ts` and `scripts/auto-company-careers.mjs` whenever `structuredJobs` is non-empty, and fixed `auto-company-careers.mjs` to pass `verified_careers_url || careers_url`.
+  - Scoped `companyTitleKeys` in `buildCompanyExistingJobIndex` (reused by `fetchExistingJobKeysLinked`) to active (`status !== 'archived'`, `'rejected'`) listings within 30 days while keeping all-time `jobPostingIds`, `applyLinks`, and `slugs` checks, plus deterministic date-suffix slug disambiguation in `runSingleCompanyCareerPipeline` and `posted_at` preservation in `optimizeSingleCompanyJob`.
+  - Updated `parseSuccessFactorsVizagJobs` and `scrapeVerifiedVizagPortal` to parse UTC `posted_at` and `category`, paginate `startrow`, sort newest-first, and scope SuccessFactors descriptions to `jobDisplay`/`jobDisplayShell`.
+- Verification:
+  - `node --test tests/company-career-fetch.test.mjs`: 70/70 subtests passed (68 existing + 2 new tests for SuccessFactors pagination/dates and >30d/archived title unblocking).
+  - `npm run lint`: 0 errors, 0 warnings.
+  - `npx vite build`: compiled cleanly in 2.84s.
+
 ## QA-2026-12-03-Bulk-WhatsApp-Queue-And-VCard-Group-Contacts
 
 - Scope: S035 `/admin/jobs/:jobId/applications` (`src/lib/outreachTracking.js`, `src/lib/bulkWhatsAppOutreach.js`, `src/lib/applicationFilters.js`, `src/components/jobApplications/ApplicationFilters.jsx`, `src/components/jobApplications/BulkWhatsAppDialog.jsx`, `src/components/jobApplications/JobApplicationCard.jsx`, `src/pages/AdminJobApplicationsPage.jsx`, `src/services/jobApplications.js`, `src/services/jobCandidatesQuery.js`, `src/services/jobSuitableProfiles.js`, `tests/bulk-whatsapp-outreach.test.mjs`, `tests/outreach-tracking-and-filters.test.mjs`).

@@ -253,7 +253,7 @@ async function parseJobsWithGemini(company, pageContent, lookbackDays = 6) {
     .filter(Boolean)
     .join('\n');
 
-  const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
   let lastErr = null;
 
   for (const apiKey of keys) {
@@ -410,27 +410,27 @@ async function main() {
 
     try {
       const { content, source, resolvedUrl, structuredJobs } = await scrapeCareerPage(
-        company.careers_url,
+        careersUrl,
         firecrawlKey,
         company.name,
       );
-      const effectiveCareersUrl = resolvedUrl || company.careers_url;
+      const effectiveCareersUrl = resolvedUrl || careersUrl;
       log(`Fetched ${content.length} characters of page text via ${source}.`);
 
       let extractedJobs = [];
-      const geminiKeys = getGeminiApiKeys();
-      if (geminiKeys.length > 0 && content.length >= 50) {
-        log(`Analyzing with Gemini for Vizag roles (last ${lookbackDays} days)...`);
-        try {
-          extractedJobs = await parseJobsWithGemini(company, content, lookbackDays);
-        } catch (gemErr) {
-          log(`Gemini analysis warning: ${gemErr.message}`);
-        }
-      }
-
-      if (extractedJobs.length === 0 && Array.isArray(structuredJobs) && structuredJobs.length > 0) {
-        log(`Using ${structuredJobs.length} structured job(s) from portal API.`);
+      if (Array.isArray(structuredJobs) && structuredJobs.length > 0) {
+        log(`Using ${structuredJobs.length} structured job(s) directly from verified portal.`);
         extractedJobs = structuredJobs;
+      } else {
+        const geminiKeys = getGeminiApiKeys();
+        if (geminiKeys.length > 0 && content.length >= 50) {
+          log(`Analyzing with Gemini for Vizag roles (last ${lookbackDays} days)...`);
+          try {
+            extractedJobs = await parseJobsWithGemini(company, content, lookbackDays);
+          } catch (gemErr) {
+            log(`Gemini analysis warning: ${gemErr.message}`);
+          }
+        }
       }
 
       if (extractedJobs.length === 0 && content.length < 50) {

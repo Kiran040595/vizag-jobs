@@ -1619,3 +1619,176 @@ test('Shvintech India official careers page retains active exact-Vizag roles and
     assert.match(result.structuredJobs[0].description, /Core & Advance Java/);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test('SuccessFactors parses jobDate/jobFacility, paginates startrow, and sorts newest-first', async () => {
+  const originalFetch = globalThis.fetch;
+  const makeRow = (id, title, date, facility) => `
+    <tr class="data-row">
+      <td class="colDate"><span class="jobDate">${date}</span></td>
+      <td class="colTitle"><a href="/job/Visakhapatnam-${id}/" class="jobTitle-link">${title}</a></td>
+      <td class="colLocation"><span class="jobLocation">Visakhapatnam, Andhra Pradesh, India</span></td>
+      <td class="colFacility"><span class="jobFacility">${facility}</span></td>
+    </tr>`;
+
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('/search/') && !url.includes('startrow=')) {
+      return new Response(`
+        <span class="paginationLabel">Results <b>1 ? 1</b> of <b>2</b></span>
+        <table>${makeRow('101', 'Older Role', 'Nov 20, 2026', 'Operations')}</table>
+      `);
+    }
+    if (url.includes('startrow=1')) {
+      return new Response(`
+        <span class="paginationLabel">Results <b>2 ? 2</b> of <b>2</b></span>
+        <table>${makeRow('202', 'Newer Role', 'Dec 2, 2026', 'Engineering')}</table>
+      `);
+    }
+    if (url.includes('/job/Visakhapatnam-101/')) {
+      return new Response('<nav>Site Header</nav><div class="jobDisplayShell"><div class="jobDisplay"><p>Detailed responsibilities for Older Role in Visakhapatnam plant operations and engineering maintenance.</p></div></div><div id="footer">Footer</div>');
+    }
+    if (url.includes('/job/Visakhapatnam-202/')) {
+      return new Response('<nav>Site Header</nav><div class="jobDisplayShell"><div class="jobDisplay"><p>Detailed responsibilities for Newer Role in Visakhapatnam plant engineering projects and commissioning.</p></div></div><div id="footer">Footer</div>');
+    }
+    return new Response('', { status: 404 });
+  };
+
+  try {
+    const result = await scrapeVerifiedVizagPortal(VERIFIED_VIZAG_PORTALS.brandix, 'Brandix');
+    assert.equal(result.count, 2);
+    assert.equal(result.structuredJobs[0].title, 'Newer Role');
+    assert.equal(result.structuredJobs[0].category, 'Engineering');
+    assert.equal(result.structuredJobs[0].posted_at, '2026-12-02T00:00:00.000Z');
+    assert.equal(result.structuredJobs[1].title, 'Older Role');
+    assert.equal(result.structuredJobs[1].posted_at, '2026-11-20T00:00:00.000Z');
+    assert.doesNotMatch(result.structuredJobs[0].description, /Site Header/);
+    assert.doesNotMatch(result.structuredJobs[0].description, /Footer/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Company Career Fetch: stale (>30d) or archived roles do not block new requisitions with the same title', async () => {
+  const now = Date.now();
+  const fortyDaysAgo = new Date(now - 40 * 24 * 60 * 60 * 1000).toISOString();
+  const twoDaysAgo = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
+
+  const existingIndex = buildCompanyExistingJobIndex([
+    {
+      slug: 'executive-engineering-brandix',
+      company: 'Brandix',
+      title: 'Executive - Engineering',
+      status: 'published',
+      apply_link: 'https://careers.brandix.com/job/Visakhapatnam-Executive-Engineering-Andh/45661044/',
+      created_at: fortyDaysAgo,
+      posted_at: fortyDaysAgo,
+    },
+    {
+      slug: 'executive-cutting-brandix',
+      company: 'Brandix',
+      title: 'Executive - Cutting',
+      status: 'archived',
+      apply_link: 'https://careers.brandix.com/job/Visakhapatnam-Executive-Cutting-Andh/61595344/',
+      created_at: twoDaysAgo,
+      posted_at: twoDaysAgo,
+    },
+  ]);
+
+  // New requisition ID for Executive - Engineering should NOT be blocked by >30d old job
+  const newReq = shouldSkipCompanyCareerJob(
+    {
+      title: 'Executive - Engineering',
+      company: 'Brandix',
+      location: 'Visakhapatnam, Andhra Pradesh, India',
+      apply_link: 'https://careers.brandix.com/job/Visakhapatnam-Executive-Engineering-Andh/62042544/',
+    },
+    VERIFIED_VIZAG_PORTALS.brandix,
+    existingIndex,
+  );
+  assert.equal(newReq.skip, false);
+
+  // Same old requisition ID MUST still be blocked even after 40 days
+  const sameReq = shouldSkipCompanyCareerJob(
+    {
+      title: 'Executive - Engineering',
+      company: 'Brandix',
+      location: 'Visakhapatnam, Andhra Pradesh, India',
+      apply_link: 'https://careers.brandix.com/job/Visakhapatnam-Executive-Engineering-Andh/45661044/',
+    },
+    VERIFIED_VIZAG_PORTALS.brandix,
+    existingIndex,
+  );
+  assert.equal(sameReq.skip, true);
+  assert.match(sameReq.reason, /job posting ID already published/i);
+
+  // Archived status should not block a new requisition with the same title
+  const unblockedByArchived = shouldSkipCompanyCareerJob(
+    {
+      title: 'Executive - Cutting',
+      company: 'Brandix',
+      location: 'Visakhapatnam, Andhra Pradesh, India',
+      apply_link: 'https://careers.brandix.com/job/Visakhapatnam-Executive-Cutting-Andh/99999944/',
+    },
+    VERIFIED_VIZAG_PORTALS.brandix,
+    existingIndex,
+  );
+  assert.equal(unblockedByArchived.skip, false);
+
+  // Slug collision with >30d historical slug is deterministically disambiguated by date in pipeline
+  let publishedSlug = '';
+  const { stats } = await runSingleCompanyCareerPipeline({
+    company: { name: 'Brandix', careersUrl: VERIFIED_VIZAG_PORTALS.brandix },
+    accessToken: 'tok',
+    existingJobs: [
+      {
+        slug: 'executive-engineering-jobs-vizag-brandix',
+        company: 'Brandix',
+        title: 'Executive - Engineering',
+        status: 'published',
+        apply_link: 'https://careers.brandix.com/job/Visakhapatnam-Executive-Engineering-Andh/45661044/',
+        created_at: fortyDaysAgo,
+        posted_at: fortyDaysAgo,
+      },
+    ],
+    seoGapMs: 0,
+    services: {
+      fetchCompanyCareerJobs: async () => ({
+        ok: true,
+        jobs: [
+          {
+            title: 'Executive - Engineering',
+            company: 'Brandix',
+            location: 'Visakhapatnam, Andhra Pradesh, India',
+            apply_link: 'https://careers.brandix.com/job/Visakhapatnam-Executive-Engineering-Andh/62042544/',
+            posted_at: '2026-12-02T00:00:00.000Z',
+            description: 'Manage plant electrical and mechanical engineering systems at Brandix Visakhapatnam.',
+          },
+        ],
+      }),
+      seoOptimizeExternalJob: async () => ({
+        job: {
+          slug: 'executive-engineering-jobs-vizag-brandix',
+          title: 'Executive - Engineering',
+          company: 'Brandix',
+          location: 'Visakhapatnam, Andhra Pradesh, India',
+          category: 'Engineering',
+          job_type: 'Full-Time',
+          experience: '2-4 years',
+          apply_link: 'https://careers.brandix.com/job/Visakhapatnam-Executive-Engineering-Andh/62042544/',
+          short_description: 'Hiring Executive - Engineering at Brandix Visakhapatnam.',
+          description: 'Manage plant electrical and mechanical engineering systems at Brandix Visakhapatnam.',
+          responsibilities: ['Maintain plant utilities'],
+          eligibility: ['B.Tech Engineering'],
+          skills: ['Maintenance'],
+        },
+      }),
+      createAdminJob: async (job) => {
+        publishedSlug = job.slug;
+        return { ...job, id: 'new-brandix-eng' };
+      },
+    },
+  });
+  assert.equal(stats.published, 1);
+  assert.equal(publishedSlug, 'executive-engineering-jobs-vizag-brandix-2026-12-02');
+});

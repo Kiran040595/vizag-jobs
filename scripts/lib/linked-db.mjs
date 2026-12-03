@@ -2,10 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { pipelineConfig, applyLocalEnv } from './pipeline-env.mjs';
 import {
   cleanCompanyForDedupe,
-  cleanTitleForDedupe,
-  normalizeUrlForCompare,
-  extractCanonicalJobPostingId,
-  normalizeCompanyTitleKey,
+  buildCompanyExistingJobIndex,
 } from '../../src/lib/companyCareerFetchAutomation.js';
 
 applyLocalEnv();
@@ -98,7 +95,7 @@ export async function fetchExistingJobKeysLinked(targetCompanyName = '') {
   while (true) {
     let query = supabase
       .from('jobs')
-      .select('slug, apply_link, source_url, company, title, created_at')
+      .select('slug, apply_link, source_url, company, title, status, posted_at, created_at')
       .range(page * pageSize, (page + 1) * pageSize - 1);
 
     if (targetCompanyName) {
@@ -118,58 +115,7 @@ export async function fetchExistingJobKeysLinked(targetCompanyName = '') {
     page += 1;
   }
 
-  const slugs = new Set();
-  const applyLinks = new Set();
-  const companyTitleKeys = new Set();
-  const jobPostingIds = new Set();
-
-  for (const row of allRows) {
-    const slug = String(row.slug || '').trim().toLowerCase();
-    if (slug) slugs.add(slug);
-
-    const apply = normalizeUrlForCompare(row.apply_link);
-    if (apply) {
-      applyLinks.add(apply);
-      applyLinks.add(apply.replace(/\/+$/, ''));
-      const id = extractCanonicalJobPostingId(apply);
-      if (id) jobPostingIds.add(id);
-    }
-
-    const source = normalizeUrlForCompare(row.source_url);
-    if (source) {
-      applyLinks.add(source);
-      applyLinks.add(source.replace(/\/+$/, ''));
-      const id = extractCanonicalJobPostingId(source);
-      if (id) jobPostingIds.add(id);
-    }
-
-    const compClean = cleanCompanyForDedupe(row.company);
-    const titleClean = cleanTitleForDedupe(row.title);
-    if (compClean && titleClean) {
-      companyTitleKeys.add(`${compClean}::${titleClean}`);
-    }
-
-    const ctKey = normalizeCompanyTitleKey(row.company, row.title);
-    if (ctKey) companyTitleKeys.add(ctKey);
-
-    let tNorm = String(row.title || '').toLowerCase();
-    if (compClean) {
-      const words = compClean.split(/\s+/).filter((w) => w.length > 2);
-      for (const w of words) {
-        tNorm = tNorm.replace(new RegExp(`\\b${w}\\b`, 'gi'), ' ');
-      }
-    }
-    tNorm = tNorm
-      .replace(/\b(visakhapatnam|vishakhapatnam|vizag|vsp|andhra\s+pradesh|india)\b/gi, ' ')
-      .replace(/[()[\]{}|/\\-]+/g, ' ')
-      .replace(/[^a-z0-9]+/g, ' ')
-      .trim();
-    if (compClean && tNorm) {
-      companyTitleKeys.add(`${compClean}::${tNorm}`);
-    }
-  }
-
-  return { slugs, applyLinks, companyTitleKeys, jobPostingIds };
+  return buildCompanyExistingJobIndex(allRows);
 }
 
 export async function insertJobDirect(payload) {

@@ -6006,17 +6006,6 @@ Deno.serve(async (req) => {
       const resolvedTargetUrl = resolveCanonicalCareerPortalUrl(careersUrl, companyName);
       const isWorkday = Boolean(parseWorkdayPortalUrl(resolvedTargetUrl));
 
-      if (!isWorkday && getGeminiApiKeysForMakeSeo(false).length === 0) {
-        return jsonResponse(
-          {
-            ok: false,
-            error:
-              'GEMINI_API_KEY_SEO or GEMINI_API_KEY is required in Edge Function secrets to extract unstructured company career jobs.',
-          },
-          502,
-        );
-      }
-
       const companyTarget: CompanyCareerTarget = {
         name: companyName,
         careers_url: careersUrl,
@@ -6069,8 +6058,28 @@ Deno.serve(async (req) => {
       let model = 'gemini-2.5-flash';
       let keyUsage = { index: 1, total: 1, label: 'default', hint: '' };
 
+      const hasStructuredJobs = Array.isArray(scraped.structuredJobs) && scraped.structuredJobs.length > 0;
       const hasGeminiKeys = getGeminiApiKeysForMakeSeo(false).length > 0;
-      if (hasGeminiKeys) {
+
+      if (!hasStructuredJobs && !isWorkday && !hasGeminiKeys) {
+        return jsonResponse(
+          {
+            ok: false,
+            error:
+              'GEMINI_API_KEY_SEO or GEMINI_API_KEY is required in Edge Function secrets to extract unstructured company career jobs.',
+          },
+          502,
+        );
+      }
+
+      if (hasStructuredJobs) {
+        // Verified structured portals (SuccessFactors, Workday CXS, SmartRecruiters, etc.) already return
+        // complete, location-verified job lists; bypass Gemini extraction so MAX_CAREER_PAGE_CHARS truncation
+        // never drops openings when a portal has many active roles.
+        extractedJobs = scraped.structuredJobs!;
+        model = 'structured_portal';
+        keyUsage = { index: 0, total: 0, label: 'skipped', hint: '' };
+      } else if (hasGeminiKeys) {
         try {
           const prompt = buildCompanyCareersExtractPrompt(companyTarget, scraped.content);
           const geminiBody = {
@@ -6104,13 +6113,6 @@ Deno.serve(async (req) => {
         } catch (geminiErr) {
           console.warn('Gemini extraction failed during company_careers mode, evaluating structured fallback:', geminiErr);
         }
-      }
-
-      // High-reliability fallback:
-      // If Gemini returned 0 jobs or encountered an error, but the scraper provided structured jobs (e.g. Workday CXS API),
-      // use the verified structured jobs directly so open roles like Pfizer Team Leader are never dropped!
-      if (extractedJobs.length === 0 && Array.isArray(scraped.structuredJobs) && scraped.structuredJobs.length > 0) {
-        extractedJobs = scraped.structuredJobs;
       }
 
       const fetchInstant = new Date().toISOString();
