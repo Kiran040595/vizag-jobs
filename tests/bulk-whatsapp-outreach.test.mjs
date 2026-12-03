@@ -136,6 +136,7 @@ test('renderBulkWhatsAppMessage supports group_invite, shortlisted, interview_pa
   });
   assert.match(inviteMsg, /Hello Rahul, Sharma,/);
   assert.match(inviteMsg, /https:\/\/chat\.whatsapp\.com\/AbCdEf123456/);
+  assert.match(inviteMsg, /— Jobs In Vizag Team/);
 
   const shortlistedMsg = renderBulkWhatsAppMessage('shortlisted', {
     candidate: c2,
@@ -144,6 +145,7 @@ test('renderBulkWhatsAppMessage supports group_invite, shortlisted, interview_pa
   });
   assert.match(shortlistedMsg, /shortlisted for \*Java Developer \(Fresher\)\*/);
   assert.match(shortlistedMsg, /https:\/\/chat\.whatsapp\.com\/AbCdEf123456/);
+  assert.match(shortlistedMsg, /— Jobs In Vizag Team/);
 
   const batchInterviewMsg = renderBulkWhatsAppMessage('interview_pass', {
     candidate: c1,

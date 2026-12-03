@@ -217,7 +217,7 @@ export const renderBulkWhatsAppMessage = (
       resolvedGroupLink
         ? `Please join our WhatsApp recruitment group for next steps and interview updates:\n${resolvedGroupLink}`
         : `Please reply *YES* to confirm your availability for the next round.`,
-      `— VizagJobs Recruitment Team`,
+      `— Jobs In Vizag Team`,
     ].join('\n\n');
   }
 
@@ -242,7 +242,7 @@ export const renderBulkWhatsAppMessage = (
     resolvedGroupLink
       ? `Please join our WhatsApp recruitment group for interview updates, venue details, and next steps:\n${resolvedGroupLink}`
       : `We will share interview updates and next steps shortly. Please reply *YES* to stay connected.`,
-    `— VizagJobs Recruitment Team`,
+    `— Jobs In Vizag Team`,
   ].join('\n\n');
 };
 
