@@ -1,4 +1,4 @@
-import { isDirectPosting } from './jobDirectPosting.js';
+import { isCompanyCareerPosting, isDirectPosting } from './jobDirectPosting.js';
 import { isJobExpired } from './jobPostingSchema.js';
 
 /** Aggregated external jobs older than this many days are hidden from the public site. */
@@ -25,8 +25,8 @@ export const isJobWithinPublicDisplayWindow = (job) => {
   if (!job) return false;
   if (isJobExpired(job)) return false;
 
-  const isDirect = isDirectPosting(job);
-  const maxDays = isDirect ? DIRECT_JOB_DISPLAY_MAX_AGE_DAYS : JOB_DISPLAY_MAX_AGE_DAYS;
+  const hasExtendedWindow = isDirectPosting(job) || isCompanyCareerPosting(job);
+  const maxDays = hasExtendedWindow ? DIRECT_JOB_DISPLAY_MAX_AGE_DAYS : JOB_DISPLAY_MAX_AGE_DAYS;
   const postedAt = job.postedAt ?? job.posted_at;
   if (!postedAt) return false;
 

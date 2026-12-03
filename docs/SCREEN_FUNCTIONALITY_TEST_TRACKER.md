@@ -1,5 +1,17 @@
 # Screen, functionality and mobile UI tracker
 
+## QA-2026-12-03-Company-Career-180d-Public-Display-Window
+
+- Scope: Public job display window (`src/lib/jobDisplayWindow.js`, `supabase/migrations/20261203232000_company_career_180d_public_display_window.sql`, `tests/job-display-window.test.mjs`).
+- Problem resolved:
+  - User reported only seeing 2 Celestinfo jobs (`Azure Fabric Developer` 19d ago, `ClickHouse Data Consultant - Trainees` 27d ago) under `Recent Job Openings` even though all 8 active roles from `https://www.celestinfo.com/careers.html` were published.
+  - Root cause: `is_public_direct_job` / `isDirectPosting` return `false` for `Direct Company Website` (`isCompanyCareerPosting`) to keep the `Posted on VizagJobs` and `Official Company Jobs` tabs separate, which unintentionally subjected `Direct Company Website` jobs to the 30-day aggregator cutoff instead of the 180-day window—hiding Celestinfo's 7 Nov 1 roles (`32 days old`).
+- Fix implemented & applied:
+  - Updated `isJobWithinPublicDisplayWindow` (`src/lib/jobDisplayWindow.js`) and `public.is_public_visible_job` + `public.query_public_jobs` (migration `20261203232000_company_career_180d_public_display_window.sql` applied on `fbyyfyhdglcpkhxskffj`) so `Direct Company Website` (`is_public_company_career_job`) roles stay publicly visible for 180 days (until archived or expired) while keeping `Posted on VizagJobs` (`tab=direct`) and `Official Company Jobs` (`tab=company`) cleanly separated.
+- Verification:
+  - Verified live RPC `public.query_public_jobs(p_search => 'celestinfo')` on `fbyyfyhdglcpkhxskffj`: returns all **9** active Celestinfo jobs (`total_all_tab = 9`, `total_company_tab = 8`, `total_direct_tab = 0`).
+  - `node tests/job-display-window.test.mjs` (10/10 passed), `node tests/job-direct-posting.test.mjs` (29/29 passed), `node tests/server-side-pagination-and-stats.test.mjs` (passed).
+
 ## QA-2026-12-03-Prioritize-Direct-Company-Jobs-Over-Naukri
 
 - Scope: Direct-over-third-party prioritization, word-order title deduplication, and Brandix duplicate cleanup (`src/lib/companyCareerFetchAutomation.js`, `scripts/lib/pipeline-publish.mjs`, `scripts/lib/linked-db.mjs`, `scripts/auto-company-careers.mjs`, `scripts/auto-company-careers-15m.mjs`, `tests/company-career-fetch.test.mjs`).

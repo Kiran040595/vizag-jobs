@@ -59,7 +59,15 @@ const expiredDirectJob = {
   expiresAt: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
 };
 
+const companyCareer60dJob = {
+  id: 'cc1',
+  source_name: 'Direct Company Website',
+  apply_link: 'https://nebula.celestinfo.com/careers/cli_job_snowflake_dev',
+  postedAt: old60d,
+};
+
 ok(isJobWithinPublicDisplayWindow(direct60dJob), '60-day-old direct company job is visible');
+ok(isJobWithinPublicDisplayWindow(companyCareer60dJob), '60-day-old official company career portal job is visible');
 ok(!isJobWithinPublicDisplayWindow(external60dJob), '60-day-old external job is hidden');
 ok(!isJobWithinPublicDisplayWindow(expiredDirectJob), 'expired direct job is hidden');
 
