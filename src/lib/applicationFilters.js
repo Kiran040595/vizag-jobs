@@ -3,14 +3,16 @@ import {
   formatApplicationStatus,
   normalizeApplicationStatus,
 } from './applicationStatus.js';
+import { matchesOutreachFilter } from './outreachTracking.js';
 
 export const ALL_APPLICATION_STATUSES = 'all';
 
 export const APPLICATION_STATUS_FILTER_OPTIONS = [
   { value: ALL_APPLICATION_STATUSES, label: 'All statuses' },
+  { value: 'suitable', label: formatApplicationStatus('suitable') },
   ...ADMIN_STATUS_OPTIONS.map((status) => ({
     value: status,
-    label: formatApplicationStatus(status),
+    label: status === 'screened' ? 'Screened / Shortlisted' : formatApplicationStatus(status),
   })),
   { value: 'withdrawn', label: formatApplicationStatus('withdrawn') },
 ];
@@ -148,6 +150,7 @@ export const filterApplications = (applications = [], criteria = {}) => {
     hasPhoneOnly = false,
     hasInterviewOnly = false,
     hasNotesOnly = false,
+    outreach = 'all',
     sortBy = 'newest',
   } = criteria;
 
@@ -277,6 +280,11 @@ export const filterApplications = (applications = [], criteria = {}) => {
 
     // 12. Has Notes filter (recruiter notes or admin notes)
     if (hasNotesOnly && !application.recruiterNotes && !application.adminNotes) {
+      return false;
+    }
+
+    // 12b. WhatsApp / VCF Outreach filter (independent of hiring pipeline status)
+    if (outreach && outreach !== 'all' && !matchesOutreachFilter(application, outreach)) {
       return false;
     }
 

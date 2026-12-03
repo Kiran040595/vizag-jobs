@@ -20,6 +20,7 @@ import {
   buildInterviewWhatsAppPassUrl,
   buildWhatsAppContactUrl,
 } from '../../lib/whatsappContact';
+import { getOutreachBadges } from '../../lib/outreachTracking';
 import { pushToast } from '../../lib/toast';
 
 const STATUS_OPTIONS = ADMIN_STATUS_OPTIONS;
@@ -573,6 +574,7 @@ export default function JobApplicationCard({
   };
 
   const statusStyle = getApplicationStatusStyle(application.status);
+  const outreachBadges = isAdmin ? getOutreachBadges(application) : [];
   const initials = getInitials(snapshot.fullName);
   const avatarGradient = getAvatarGradient(snapshot.fullName);
 
@@ -636,6 +638,20 @@ export default function JobApplicationCard({
                 .join(' · ')}
               {snapshot.college ? <span className="text-slate-500"> • {snapshot.college}</span> : null}
             </p>
+            {outreachBadges.length > 0 ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5" aria-label="Outreach history badges">
+                {outreachBadges.map((badge) => (
+                  <span
+                    key={badge.key}
+                    title={badge.title}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold shadow-2xs ${badge.className}`}
+                  >
+                    <span>{badge.icon}</span>
+                    <span>{badge.label}</span>
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
         </div>
 

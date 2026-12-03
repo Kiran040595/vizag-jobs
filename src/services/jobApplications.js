@@ -8,6 +8,11 @@ import { fetchStudentProfile } from './studentJobs.js';
 import { mapHiringProgressRow } from '../lib/hiringProgress.js';
 import { notifyApplicationStatusChange } from '../lib/applicationPushNotify.js';
 import {
+  getApplicationOutreach,
+  mergeVcfOutreach,
+  mergeWhatsappOutreach,
+} from '../lib/outreachTracking.js';
+import {
   APPLICATION_COLUMNS,
   fetchJobApplications,
   fetchJobCandidates,
@@ -753,5 +758,95 @@ export const fetchJobHiringProgress = async (jobId) => {
     console.warn('fetchJobHiringProgress exception:', err);
     return null;
   }
+};
+
+/**
+ * Persists WhatsApp message outreach (template id) or `.vcf` contact download tracking
+ * in `profile_snapshot.outreach` without modifying the candidate's hiring pipeline `status`.
+ */
+export const recordApplicationsOutreach = async ({
+  items = [],
+  type,
+  templateId = 'custom',
+  timestamp = new Date().toISOString(),
+}) => {
+  const updatedById = new Map();
+  if (!Array.isArray(items) || items.length === 0) {
+    return { updatedById };
+  }
+
+  const computeNext = (item) => {
+    const existing = getApplicationOutreach(item);
+    return type === 'vcf'
+      ? mergeVcfOutreach(existing, timestamp)
+      : mergeWhatsappOutreach(existing, templateId, timestamp);
+  };
+
+  for (const item of items) {
+    if (item?.id) {
+      updatedById.set(item.id, computeNext(item));
+    }
+  }
+
+  if (!isSupabaseConfigured || !supabase) {
+    return { updatedById };
+  }
+
+  const persistTableBatch = async (tableName, batchItems) => {
+    const ids = Array.from(new Set(batchItems.map((item) => item.id).filter(Boolean)));
+    if (ids.length === 0) return;
+
+    const existingSnapshots = new Map();
+    const { data: rows } = await supabase
+      .from(tableName)
+      .select('id, profile_snapshot')
+      .in('id', ids);
+
+    for (const row of rows || []) {
+      existingSnapshots.set(row.id, row.profile_snapshot || {});
+    }
+
+    const nowIso = new Date().toISOString();
+    await Promise.all(
+      batchItems.map(async (item) => {
+        const snapshot = existingSnapshots.get(item.id) || item.profileSnapshot || {};
+        const mergedOutreach =
+          type === 'vcf'
+            ? mergeVcfOutreach(snapshot.outreach || item.outreach, timestamp)
+            : mergeWhatsappOutreach(snapshot.outreach || item.outreach, templateId, timestamp);
+
+        updatedById.set(item.id, mergedOutreach);
+
+        const nextSnapshot = {
+          ...snapshot,
+          outreach: mergedOutreach,
+        };
+
+        const { error } = await supabase
+          .from(tableName)
+          .update({
+            profile_snapshot: nextSnapshot,
+            updated_at: nowIso,
+          })
+          .eq('id', item.id);
+
+        if (error) {
+          console.warn(`Could not persist outreach metadata on ${tableName} (${item.id}):`, error.message);
+        }
+      }),
+    );
+  };
+
+  const suitableItems = items.filter((item) => item?.id && item.isSuitableProfile);
+  const directItems = items.filter(
+    (item) => item?.id && !item.isSuitableProfile && item.source !== 'external_click',
+  );
+
+  await Promise.all([
+    persistTableBatch('job_suitable_profiles', suitableItems),
+    persistTableBatch('job_applications', directItems),
+  ]);
+
+  return { updatedById };
 };
 

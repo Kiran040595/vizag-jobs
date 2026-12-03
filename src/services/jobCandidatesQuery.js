@@ -2,6 +2,7 @@ import { enrichQuickCandidate } from '../lib/quickApply.js';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient.js';
 import { getJobDetailPath } from '../lib/jobRoutes.js';
 import { normalizeApplicationStatus } from '../lib/applicationStatus.js';
+import { getApplicationOutreach } from '../lib/outreachTracking.js';
 
 export const APPLICATION_COLUMNS = `
   id,
@@ -59,6 +60,7 @@ export const mapApplication = (row) => {
     resumePath: row.resume_path || '',
     resumeShareToken: row.resume_share_token || '',
     profileSnapshot: row.profile_snapshot || {},
+    outreach: getApplicationOutreach({ profileSnapshot: row.profile_snapshot }),
     recruiterNotes: row.recruiter_notes || '',
     adminNotes,
     isStarred,
@@ -193,6 +195,7 @@ export const fetchJobCandidates = async (jobId) => {
             resumeShareToken: row.resume_share_token || '',
             isStarred,
             adminNotes,
+            outreach: getApplicationOutreach({ profileSnapshot: extra.profile_snapshot }),
             profileSnapshot: {
               fullName: row.full_name || '',
               phone: row.phone || '',
@@ -203,6 +206,9 @@ export const fetchJobCandidates = async (jobId) => {
               graduationYear: row.graduation_year ?? null,
               skills: Array.isArray(row.skills) ? row.skills : [],
               isFresher: row.is_fresher !== false,
+              ...(extra.profile_snapshot?.outreach
+                ? { outreach: extra.profile_snapshot.outreach }
+                : {}),
             },
             recruiterNotes: row.recruiter_notes || '',
             interviewScheduledAt: row.interview_scheduled_at || null,

@@ -19,6 +19,12 @@ import { summarizeApplicationStatuses } from '../lib/applicationExport';
 import { mergeApplicationsWithApplyClicks } from '../lib/applyClickExport';
 import { extractOutreachCandidate } from '../lib/bulkWhatsAppOutreach';
 import {
+  getApplicationOutreach,
+  mergeVcfOutreach,
+  mergeWhatsappOutreach,
+  summarizeOutreachCounts,
+} from '../lib/outreachTracking';
+import {
   buildCopyApplicantsNotice,
   mergeStudentProfilesIntoCandidates,
   normalizeApplicantsForAssignment,
@@ -27,6 +33,7 @@ import { fetchAdminJobById, getAdminJobsListPath } from '../services/adminJobs';
 import {
   fetchJobCandidates,
   formatApplicationStatus,
+  recordApplicationsOutreach,
   updateApplicationStatus,
 } from '../services/jobApplications';
 import {
@@ -54,6 +61,7 @@ export default function AdminJobApplicationsPage() {
   const [qualificationFilter, setQualificationFilter] = useState('all');
   const [passoutYearFilter, setPassoutYearFilter] = useState('all');
   const [skillFilter, setSkillFilter] = useState('all');
+  const [outreachFilter, setOutreachFilter] = useState('all');
   const [isStarredOnly, setIsStarredOnly] = useState(false);
   const [sortBy, setSortBy] = useState('newest');
   const [isLoading, setIsLoading] = useState(true);
@@ -150,6 +158,7 @@ export default function AdminJobApplicationsPage() {
     setQualificationFilter('all');
     setPassoutYearFilter('all');
     setSkillFilter('all');
+    setOutreachFilter('all');
     setIsStarredOnly(false);
     setSearchQuery('');
     setSearchParams(
@@ -181,6 +190,7 @@ export default function AdminJobApplicationsPage() {
         qualification: qualificationFilter,
         passoutYear: passoutYearFilter,
         skill: skillFilter,
+        outreach: outreachFilter,
         isStarredOnly,
         sortBy,
       }),
@@ -191,6 +201,7 @@ export default function AdminJobApplicationsPage() {
       qualificationFilter,
       passoutYearFilter,
       skillFilter,
+      outreachFilter,
       isStarredOnly,
       sortBy,
     ],
@@ -202,6 +213,7 @@ export default function AdminJobApplicationsPage() {
     qualificationFilter !== 'all' ||
     passoutYearFilter !== 'all' ||
     skillFilter !== 'all' ||
+    outreachFilter !== 'all' ||
     isStarredOnly;
 
   const exportApplications = useMemo(() => {
@@ -231,8 +243,13 @@ export default function AdminJobApplicationsPage() {
   );
 
   const statusCounts = useMemo(
-    () => summarizeApplicationStatuses(filteredApplications),
-    [filteredApplications],
+    () => summarizeApplicationStatuses(activeList),
+    [activeList],
+  );
+
+  const outreachCounts = useMemo(
+    () => summarizeOutreachCounts(activeList),
+    [activeList],
   );
 
   const copySourceData = useMemo(() => {
@@ -276,8 +293,52 @@ export default function AdminJobApplicationsPage() {
     setQualificationFilter('all');
     setPassoutYearFilter('all');
     setSkillFilter('all');
+    setOutreachFilter('all');
     setIsStarredOnly(false);
     setSortBy('newest');
+  };
+
+  const handleRecordOutreach = async ({ applications: targetApps = [], type, templateId = 'custom' }) => {
+    if (!Array.isArray(targetApps) || targetApps.length === 0) {
+      return;
+    }
+
+    const timestamp = new Date().toISOString();
+    const targetIds = new Set(targetApps.map((item) => item?.id).filter(Boolean));
+    const applyOptimistic = (rows) =>
+      rows.map((row) => {
+        if (!targetIds.has(row.id)) return row;
+        const currentOutreach = getApplicationOutreach(row);
+        const nextOutreach =
+          type === 'vcf'
+            ? mergeVcfOutreach(currentOutreach, timestamp)
+            : mergeWhatsappOutreach(currentOutreach, templateId, timestamp);
+        return {
+          ...row,
+          outreach: nextOutreach,
+          profileSnapshot: {
+            ...(row.profileSnapshot || {}),
+            outreach: nextOutreach,
+          },
+        };
+      });
+
+    if (activeTab === 'suitable') {
+      setSuitableProfiles((current) => applyOptimistic(current));
+    } else {
+      setApplications((current) => applyOptimistic(current));
+    }
+
+    try {
+      await recordApplicationsOutreach({
+        items: targetApps,
+        type,
+        templateId,
+        timestamp,
+      });
+    } catch (err) {
+      console.warn('Could not persist outreach tracking:', err);
+    }
   };
 
   useEffect(() => {
@@ -535,21 +596,75 @@ export default function AdminJobApplicationsPage() {
             ) : null}
           </p>
           {activeList.length > 0 ? (
-            <p className="mt-2 flex flex-wrap gap-2 text-sm text-slate-700">
-              {Object.entries(statusCounts).map(([status, count]) => (
-                <span
-                  key={status}
-                  className="rounded-full border border-white/80 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700"
-                >
-                  {formatApplicationStatus(status)}: {count}
+            <div className="mt-3 space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="Filter by hiring status">
+                <span className="mr-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Status:
                 </span>
-              ))}
-              {statusFilter === ALL_APPLICATION_STATUSES && clickOnlyCount > 0 ? (
-                <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-xs font-semibold text-cyan-800">
-                  Unique apply clicks in Excel: {clickOnlyCount}
+                {Object.entries(statusCounts).map(([status, count]) => {
+                  const isActive = statusFilter === status;
+                  const label =
+                    status === 'screened' ? 'Screened / Shortlisted' : formatApplicationStatus(status);
+                  return (
+                    <button
+                      key={status}
+                      type="button"
+                      onClick={() =>
+                        setStatusFilter((current) =>
+                          current === status ? ALL_APPLICATION_STATUSES : status,
+                        )
+                      }
+                      aria-pressed={isActive}
+                      className={`inline-flex min-h-9 items-center rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                        isActive
+                          ? 'border-indigo-600 bg-indigo-600 text-white shadow-2xs'
+                          : 'border-white/80 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/70'
+                      }`}
+                    >
+                      {label}: {count}
+                    </button>
+                  );
+                })}
+                {statusFilter === ALL_APPLICATION_STATUSES && clickOnlyCount > 0 ? (
+                  <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-xs font-semibold text-cyan-800">
+                    Unique apply clicks in Excel: {clickOnlyCount}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="Filter by WhatsApp or VCF outreach">
+                <span className="mr-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Outreach:
                 </span>
-              ) : null}
-            </p>
+                {[
+                  { id: 'not_contacted_outreach', label: '🆕 Needs Outreach', count: outreachCounts.needsOutreach },
+                  { id: 'whatsapp_group_invite', label: '💬 Group Invite Sent', count: outreachCounts.groupInviteSent },
+                  { id: 'whatsapp_shortlisted', label: '💬 Shortlist Msg Sent', count: outreachCounts.shortlistedSent },
+                  { id: 'whatsapp_interview_pass', label: '💬 Interview Pass Sent', count: outreachCounts.interviewPassSent },
+                  { id: 'whatsapp_custom', label: '💬 Custom Msg Sent', count: outreachCounts.customSent },
+                  { id: 'vcf_downloaded', label: '📇 VCF Downloaded', count: outreachCounts.vcfDownloaded },
+                ].map((chip) => {
+                  const isActive = outreachFilter === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() =>
+                        setOutreachFilter((current) => (current === chip.id ? 'all' : chip.id))
+                      }
+                      aria-pressed={isActive}
+                      className={`inline-flex min-h-9 items-center rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+                        isActive
+                          ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs'
+                          : 'border-emerald-200/80 bg-white text-slate-700 hover:border-emerald-400 hover:bg-emerald-50/60'
+                      }`}
+                    >
+                      {chip.label}: {chip.count}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           ) : clickOnlyCount > 0 ? (
             <p className="mt-2 text-sm text-slate-700">
               No on-platform applications yet.{' '}
@@ -580,6 +695,9 @@ export default function AdminJobApplicationsPage() {
           onPassoutYearChange={setPassoutYearFilter}
           skill={skillFilter}
           onSkillChange={setSkillFilter}
+          outreach={outreachFilter}
+          onOutreachChange={setOutreachFilter}
+          showOutreachFilter={true}
           isStarredOnly={isStarredOnly}
           onStarredToggle={setIsStarredOnly}
           sortBy={sortBy}
@@ -793,7 +911,7 @@ export default function AdminJobApplicationsPage() {
         onClose={() => setBulkWhatsAppState((prev) => ({ ...prev, open: false }))}
         applications={selectedApplications}
         job={job}
-        onStatusChange={handleStatusChange}
+        onRecordOutreach={handleRecordOutreach}
       />
 
       <AssignCandidatesDialog

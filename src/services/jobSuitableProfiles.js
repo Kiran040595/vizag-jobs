@@ -2,6 +2,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabaseClient.js';
 import { normalizeApplicationStatus } from '../lib/applicationStatus.js';
 import { enrichQuickCandidate } from '../lib/quickApply.js';
 import { notifyApplicationStatusChange } from '../lib/applicationPushNotify.js';
+import { getApplicationOutreach } from '../lib/outreachTracking.js';
 import {
   mergeCandidatePools,
   mergeStudentProfilesIntoCandidates,
@@ -53,6 +54,7 @@ export const mapSuitableProfile = (row) => {
     interviewLocation: row.interview_location || '',
     interviewInstructions: row.interview_instructions || '',
     profileSnapshot: row.profile_snapshot || {},
+    outreach: getApplicationOutreach({ profileSnapshot: row.profile_snapshot }),
     resumePath: row.resume_path || '',
     submittedAt: row.created_at,
     createdAt: row.created_at,

@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNativeModal } from '../../hooks/useNativeModal';
-import {
-  formatApplicationStatus,
-  normalizeApplicationStatus,
-} from '../../lib/applicationStatus';
+import { formatApplicationStatus } from '../../lib/applicationStatus';
 import {
   BULK_WHATSAPP_TEMPLATES,
   buildBulkWhatsAppItemUrl,
@@ -14,20 +11,11 @@ import {
   extractOutreachCandidate,
   renderBulkWhatsAppMessage,
 } from '../../lib/bulkWhatsAppOutreach';
+import { getOutreachBadges, OUTREACH_TEMPLATE_META } from '../../lib/outreachTracking';
 import { pushToast } from '../../lib/toast';
 
 const CUSTOM_DEFAULT_TEXT =
   'Hello {name},\n\nRegarding your application for *{jobTitle}* at *{company}* on Vizag Jobs:\n\n';
-
-const canAdvanceToContacted = (status) => {
-  const normalized = normalizeApplicationStatus(status);
-  return (
-    normalized === 'applied' ||
-    normalized === 'viewed' ||
-    normalized === 'external_click' ||
-    normalized === 'suitable'
-  );
-};
 
 export default function BulkWhatsAppDialog({
   open,
@@ -35,7 +23,7 @@ export default function BulkWhatsAppDialog({
   onClose,
   applications = [],
   job = null,
-  onStatusChange = null,
+  onRecordOutreach = null,
 }) {
   const titleId = useId();
   const dialogRef = useNativeModal(open);
@@ -52,13 +40,21 @@ export default function BulkWhatsAppDialog({
     location: '',
     instructions: '',
   });
-  const [autoMarkContacted, setAutoMarkContacted] = useState(true);
   const [contactPrefix, setContactPrefix] = useState('');
   const [currentIndex, setCurrentIndex] = useState(0);
   const [sentIds, setSentIds] = useState(() => new Set());
   const [skippedIds, setSkippedIds] = useState(() => new Set());
   const [vcfDownloaded, setVcfDownloaded] = useState(false);
   const [error, setError] = useState('');
+
+  const applicationById = useMemo(() => {
+    const map = new Map();
+    for (const app of applications || []) {
+      const candidate = extractOutreachCandidate(app, job);
+      map.set(candidate.id, app);
+    }
+    return map;
+  }, [applications, job]);
 
   const candidates = useMemo(
     () => (applications || []).map((app) => extractOutreachCandidate(app, job)),
@@ -216,20 +212,16 @@ export default function BulkWhatsAppDialog({
       return next;
     });
 
-    if (autoMarkContacted && onStatusChange && currentCandidate.applicationId) {
-      const nextStatus = canAdvanceToContacted(currentCandidate.status)
-        ? 'contacted'
-        : currentCandidate.status;
+    const rawApp = applicationById.get(currentCandidate.id);
+    if (onRecordOutreach && rawApp) {
       Promise.resolve(
-        onStatusChange(currentCandidate.applicationId, nextStatus, {
-          jobId: currentCandidate.jobId || job?.id,
-          studentUserId: currentCandidate.studentUserId,
-          isSuitableProfile: currentCandidate.isSuitableProfile,
-          viewType: 'phone',
-          forceNotify: true,
+        onRecordOutreach({
+          applications: [rawApp],
+          type: 'whatsapp',
+          templateId,
         }),
-      ).catch((statusErr) => {
-        console.warn('Could not mark candidate as contacted during bulk outreach:', statusErr);
+      ).catch((outreachErr) => {
+        console.warn('Could not save WhatsApp outreach badge:', outreachErr);
       });
     }
 
@@ -264,6 +256,19 @@ export default function BulkWhatsAppDialog({
       const filename = buildVCardFilename(job);
       downloadVCardFile(vcardSummary.vcardText, filename);
       setVcfDownloaded(true);
+      const exportedApps = reachableCandidates
+        .map((c) => applicationById.get(c.id))
+        .filter(Boolean);
+      if (onRecordOutreach && exportedApps.length > 0) {
+        Promise.resolve(
+          onRecordOutreach({
+            applications: exportedApps,
+            type: 'vcf',
+          }),
+        ).catch((outreachErr) => {
+          console.warn('Could not save VCF download outreach badge:', outreachErr);
+        });
+      }
       pushToast({
         message: `Downloaded ${vcardSummary.exportedCount} contacts (.vcf) for WhatsApp Group import.`,
         type: 'success',
@@ -384,15 +389,9 @@ export default function BulkWhatsAppDialog({
                 <section className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-sm font-bold text-slate-900">1. Choose message template</h2>
-                    <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={autoMarkContacted}
-                        onChange={(e) => setAutoMarkContacted(e.target.checked)}
-                        className="h-4 w-4 rounded border-slate-300 accent-emerald-600"
-                      />
-                      <span>Auto-mark as Contacted &amp; notify student</span>
-                    </label>
+                    <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-900">
+                      Saves &ldquo;{OUTREACH_TEMPLATE_META[templateId]?.badgeLabel || 'WhatsApp Sent'}&rdquo; badge · Keeps status intact
+                    </span>
                   </div>
 
                   <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -633,6 +632,8 @@ export default function BulkWhatsAppDialog({
                         const isCurrent = idx === safeIndex;
                         const isSent = sentIds.has(candidate.id);
                         const isSkipped = skippedIds.has(candidate.id);
+                        const rawApp = applicationById.get(candidate.id);
+                        const existingBadges = rawApp ? getOutreachBadges(rawApp) : [];
                         return (
                           <button
                             key={candidate.id}
@@ -648,18 +649,28 @@ export default function BulkWhatsAppDialog({
                               {idx + 1}. {candidate.name}{' '}
                               <span className="text-slate-500">({candidate.e164Phone})</span>
                             </span>
-                            <span
-                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                isSent
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : isSkipped
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : isCurrent
-                                      ? 'bg-cyan-100 text-cyan-800'
-                                      : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              {isSent ? 'Opened ✓' : isSkipped ? 'Skipped' : isCurrent ? 'Current' : 'Pending'}
+                            <span className="flex shrink-0 items-center gap-1">
+                              {existingBadges.slice(0, 2).map((badge) => (
+                                <span
+                                  key={badge.key}
+                                  className={`hidden sm:inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${badge.className}`}
+                                >
+                                  {badge.icon} {badge.label}
+                                </span>
+                              ))}
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  isSent
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : isSkipped
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : isCurrent
+                                        ? 'bg-cyan-100 text-cyan-800'
+                                        : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {isSent ? 'Opened ✓' : isSkipped ? 'Skipped' : isCurrent ? 'Current' : 'Pending'}
+                              </span>
                             </span>
                           </button>
                         );

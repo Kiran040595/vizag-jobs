@@ -3,6 +3,7 @@ import {
   APPLICATION_STATUS_FILTER_OPTIONS,
   QUALIFICATION_CATEGORIES,
 } from '../../lib/applicationFilters.js';
+import { OUTREACH_FILTER_OPTIONS } from '../../lib/outreachTracking.js';
 
 const selectClassName =
   'min-h-11 w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 outline-none transition focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100';
@@ -34,6 +35,9 @@ export default function ApplicationFilters({
   onPassoutYearChange,
   skill = 'all',
   onSkillChange,
+  outreach = 'all',
+  onOutreachChange,
+  showOutreachFilter = false,
   isStarredOnly = false,
   onStarredToggle,
   sortBy = 'newest',
@@ -51,8 +55,14 @@ export default function ApplicationFilters({
     qualification !== 'all' ||
     passoutYear !== 'all' ||
     skill !== 'all' ||
+    (showOutreachFilter && outreach !== 'all') ||
     isStarredOnly ||
     sortBy !== 'newest';
+
+  const activeOutreachLabel =
+    showOutreachFilter && outreach !== 'all'
+      ? OUTREACH_FILTER_OPTIONS.find((opt) => opt.value === outreach)?.label || outreach
+      : '';
 
   return (
     <div className="mb-6 space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
@@ -100,7 +110,7 @@ export default function ApplicationFilters({
       </div>
 
       {/* Dropdown Filters Row */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-5">
+      <div className={`grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 ${showOutreachFilter ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}>
         {/* Status Filter */}
         <div>
           <label htmlFor="filter-app-status" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
@@ -179,6 +189,27 @@ export default function ApplicationFilters({
           </select>
         </div>
 
+        {/* WhatsApp / VCF Outreach Filter */}
+        {showOutreachFilter ? (
+          <div>
+            <label htmlFor="filter-app-outreach" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              WhatsApp / VCF
+            </label>
+            <select
+              id="filter-app-outreach"
+              value={outreach}
+              onChange={(e) => onOutreachChange?.(e.target.value)}
+              className={selectClassName}
+            >
+              {OUTREACH_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+
         {/* Sort By */}
         <div>
           <label htmlFor="filter-app-sort" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
@@ -210,6 +241,11 @@ export default function ApplicationFilters({
           {isStarredOnly ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 border border-amber-300">
               ⭐ Starred only
+            </span>
+          ) : null}
+          {activeOutreachLabel ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900 border border-emerald-300">
+              💬 {activeOutreachLabel}
             </span>
           ) : null}
         </div>
