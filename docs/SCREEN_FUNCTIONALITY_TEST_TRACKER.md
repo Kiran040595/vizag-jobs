@@ -2187,3 +2187,22 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
 - Added native Hippo Cloud Technologies extractor in [`supabase/functions/fetch-external-jobs/company-careers.ts`](file:///d:/School%20Project/VIzagJobs/supabase/functions/fetch-external-jobs/company-careers.ts), unit test in [`tests/company-career-fetch.test.mjs`](file:///d:/School%20Project/VIzagJobs/tests/company-career-fetch.test.mjs), defaults in [`src/services/adminCompanies.js`](file:///d:/School%20Project/VIzagJobs/src/services/adminCompanies.js) and [`scripts/lib/curated-companies.mjs`](file:///d:/School%20Project/VIzagJobs/scripts/lib/curated-companies.mjs), migration [`supabase/migrations/20261204024545_verified_hippo_cloud_vizag_careers.sql`](file:///d:/School%20Project/VIzagJobs/supabase/migrations/20261204024545_verified_hippo_cloud_vizag_careers.sql), and QA evidence in [`docs/qa/2026-11-01/company-career-verification.md`](file:///d:/School%20Project/VIzagJobs/docs/qa/2026-11-01/company-career-verification.md).
 - Verification: `node --test tests/company-career-fetch.test.mjs` (72 passed, 0 failed) and `git diff --check` passed.
 - Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
+
+## QA-2026-12-04-Batch2-Unapproved-Inspection
+
+- Inspected 10 unapproved companies from Supabase (prioritizing IT & Software and major Vizag employers):
+  - **Verified & approved**: None (`0` of `10` had active, server-fetchable exact Visakhapatnam roles).
+  - **Inspected and kept unapproved**:
+    - **Tessolve** (`e234fb62-d52a-4bdb-b003-0097c9191c57`): Phenom People portal (`https://careers.tessolve.com/in/en/search-results`) returned `108` live roles (Bengaluru 61, Chennai 9, Hsinchu 8, Hyderabad 6, etc.) and `totalHits: 0` for `Visakhapatnam`, `Vishakhapatnam`, `Vishakapatnam`, `Vizag`, and `Andhra Pradesh`.
+    - **SoftClouds** (`834a3466-361b-4830-bac7-e0f7d9c283fa`): `/careers/` returned 404; `/our-careers.html` embeds Zoho Recruit (`https://softclouds.zohorecruit.com/jobs/Careers`) with `6` live roles (3 Hyderabad, 2 San Diego, 1 Remote India) and `0` Visakhapatnam/Vizag roles.
+    - **S2 Integrators** (`4fe3e197-a3dc-48c6-932c-9bdbbea2a8d0`): `/careers/` returned 404; India offices in Chennai, Bengaluru, Hyderabad with no Vizag office or vacancy feed.
+    - **Tilicho Labs** (`487e24ab-d37d-4c88-80cd-33d534e14cad`): `https://www.tilicholabs.com/` exposes no Vizag roles; `https://tilicho.in/careers` lists `5` roles across Hyderabad, Bangalore, and Singapore (`0` Vizag roles across listing and detail pages; `tilicho.kekahire.com` failed DNS).
+    - **Synstack Technologies** (`edc59dd9-3ccd-4fe8-98b3-543d9a23472b`): `https://www.synstacktech.com/` lists its MVP Colony, Visakhapatnam address without a job vacancy feed or ATS portal.
+    - **HashTek Solutions** (`65c26e2e-5bc2-4e94-b2b4-eb927b05bc17`): `https://www.hashteksolutions.com/` is an IT training and internship site without a corporate job vacancy feed.
+    - **Evolutyz It Services** (`1406c01c-3b23-4410-8f6b-26bd9e36bae9`): `https://www.evolutyz.com/careers/` SPA lists `18` open roles (US/Remote, `0` Vizag), and its linked JobDiva portal returned `hasVizag: false`.
+    - **Tata Communications** (`3ebe7013-3c94-4efa-96c2-3b38b3d71b64`): `https://jobs.tatacommunications.com/home` Flutter SPA uses Spire2Grow (`https://io.spire2grow.com/ies/v1/p/requisition/aggregation/_search?`, `WorkspaceId: TCLPROD-c62po`), returning `225` total roles across `27` cities (including `Chittoor, Andhra Pradesh`: 1) and `0` Visakhapatnam/Vizag roles.
+    - **Delhivery** (`9c50b5f4-1465-4892-ba69-6d2dc73bbb06`): `https://www.delhivery.com/careers` is a Nuxt SPA shell and `https://delhivery.darwinbox.in/ms/candidateapi/job/allJobs` returned HTTP 403 Cloudflare block.
+    - **Volvo Group** (`4a05e2c6-b3d4-4f93-b654-9317a1281589`): SuccessFactors (`https://jobs.volvogroup.com/search/?q=&locationsearch=...`) returned HTTP 200 with `0` active rows for `Visakhapatnam`, `Vishakhapatnam`, `Vishakapatnam`, `Vizag`, and `Andhra Pradesh`.
+- Recorded QA evidence in [`docs/qa/2026-11-01/company-career-verification.md`](file:///d:/School%20Project/VIzagJobs/docs/qa/2026-11-01/company-career-verification.md).
+- Verification: `node --test tests/company-career-fetch.test.mjs` (72 passed, 0 failed) and `git diff --check` passed.
+- Functional E2E: Not tested. Mobile UI: Not tested. Source and live verification recorded separately.
