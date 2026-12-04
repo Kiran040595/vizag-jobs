@@ -78,6 +78,10 @@ export const VERIFIED_VIZAG_PORTALS: Record<string, string> = {
   'siemens limited': 'https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Visakhapatnam?listFilterMode=1',
   'shvintech india': 'https://shvintech.com/careers/',
   shvintech: 'https://shvintech.com/careers/',
+  'hippo cloud technologies': 'https://www.hippoclouds.com/careers',
+  'hippo cloud': 'https://www.hippoclouds.com/careers',
+  hippocloud: 'https://www.hippoclouds.com/careers',
+  hippoclouds: 'https://www.hippoclouds.com/careers',
 };
 
 function decodeHtmlEntities(text: string): string {
@@ -236,12 +240,145 @@ function embeddedJsonArray(text: string, key: string): Record<string, unknown>[]
   return parseJsonArrayAt(text, offset + marker.length - 1);
 }
 
+function extractNextFlightChunks(html: string): string {
+  return [...html.matchAll(/self\.__next_f\.push\(\[1,("(?:\\.|[^"\\])*")\]\)/g)]
+    .flatMap((match) => {
+      try { return [JSON.parse(match[1]) as string]; } catch { return []; }
+    })
+    .join('\n');
+}
+
+function parseFlightDate(raw: unknown): string | undefined {
+  const value = String(raw || '').replace(/^\$D/, '').trim();
+  if (!value) return undefined;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
+}
+
+function splitListLines(raw: unknown): string[] {
+  return String(raw || '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:[•*-]|\d+\.)\s*/, '').trim())
+    .filter(Boolean);
+}
+
+/** Parse Hippo Cloud Technologies' Next.js RSC `initialJobs` payload and retain only active exact-Vizag roles. */
+export function parseHippoCloudVizagJobs(html: string, url: string, company: string): ExtractedCompanyCareerJob[] {
+  const records = embeddedJsonArray(extractNextFlightChunks(html), 'initialJobs');
+  const now = Date.now();
+  return records.flatMap((record) => {
+    const title = String(record.title || '').trim();
+    const slug = String(record.slug || '').trim().replace(/^\/+/, '');
+    const status = String(record.status || '').trim();
+    if (!title || !slug || (status && !/^(published|active|open)$/i.test(status))) return [];
+
+    const closingIso = parseFlightDate(record.closing_date);
+    if (closingIso && Date.parse(closingIso) < now) return [];
+
+    const country = String(record.country || '').trim();
+    if (country && !/\bindia\b/i.test(country)) return [];
+
+    const city = String(record.city || '').trim();
+    const officeAddress = String(record.office_address || '').trim();
+    const locationTarget = city || officeAddress;
+    if (!/\b(visakhapatnam|vishakhapatnam|vizag)\b/i.test(locationTarget)) return [];
+
+    const responsibilities = splitListLines(record.responsibilities);
+    const eligibility = splitListLines(record.education_requirements);
+    const deliverables = splitListLines(record.deliverables);
+    const benefits = Array.isArray(record.benefits)
+      ? record.benefits.map((item) => String(item || '').trim()).filter(Boolean)
+      : [];
+    const skills = [...new Set([
+      ...(Array.isArray(record.required_skills) ? record.required_skills : []),
+      ...(Array.isArray(record.preferred_skills) ? record.preferred_skills : []),
+    ].map((item) => String(item || '').trim()).filter(Boolean))];
+
+    const sections: string[] = [];
+    const aboutRole = String(record.about_role || '').trim();
+    if (aboutRole) sections.push(aboutRole);
+    if (responsibilities.length > 0) {
+      sections.push(`Responsibilities:\n${responsibilities.map((item) => `- ${item}`).join('\n')}`);
+    }
+    if (deliverables.length > 0) {
+      sections.push(`Deliverables:\n${deliverables.map((item) => `- ${item}`).join('\n')}`);
+    }
+    if (eligibility.length > 0) {
+      sections.push(`Education & Requirements:\n${eligibility.map((item) => `- ${item}`).join('\n')}`);
+    }
+    if (benefits.length > 0) {
+      sections.push(`Benefits: ${benefits.join(', ')}`);
+    }
+    const description = sections.join('\n\n').slice(0, 20000);
+    if (description.length < 80) return [];
+
+    const rawType = String(record.employment_type || '').trim();
+    const job_type = /part[- ]?time/i.test(rawType)
+      ? 'Part-Time'
+      : /intern/i.test(rawType)
+        ? 'Internship'
+        : /contract/i.test(rawType)
+          ? 'Contract'
+          : 'Full-Time';
+    const rawWorkMode = String(record.work_mode || '').trim();
+    const work_mode = /remote/i.test(rawWorkMode)
+      ? 'Remote'
+      : /hybrid/i.test(rawWorkMode)
+        ? 'Hybrid'
+        : /on[- ]?site|onsite|office/i.test(rawWorkMode)
+          ? 'On-site'
+          : undefined;
+
+    const expLevel = String(record.experience_level || '').trim();
+    const minExp = String(record.min_experience ?? '').trim();
+    const maxExp = String(record.max_experience ?? '').trim();
+    const experience = /^fresher$/i.test(expLevel)
+      ? 'Fresher'
+      : minExp && maxExp
+        ? `${minExp}-${maxExp} years`
+        : expLevel || undefined;
+    const is_fresher = Boolean(record.fresher_eligible) || /\bfresher\b/i.test(`${title} ${expLevel}`);
+
+    const minSal = String(record.min_salary ?? '').trim();
+    const maxSal = String(record.max_salary ?? '').trim();
+    const currency = String(record.salary_currency || 'INR').trim().toUpperCase();
+    const salaryPrefix = currency === 'INR' ? '₹' : `${currency} `;
+    const formatSal = (val: string) => (/^\d+$/.test(val) ? Number(val).toLocaleString('en-IN') : val);
+    const salary = record.is_salary_public && (minSal || maxSal)
+      ? (minSal && maxSal
+        ? `${salaryPrefix}${formatSal(minSal)} - ${salaryPrefix}${formatSal(maxSal)}`
+        : `${salaryPrefix}${formatSal(minSal || maxSal)}`)
+      : undefined;
+
+    const jobCode = String(record.job_id || record.id || '').trim();
+    const short_description = String(record.short_summary || '').trim()
+      || (jobCode ? `Official Hippo Cloud Technologies vacancy ${jobCode}.` : undefined);
+    const posted_at = parseFlightDate(record.published_at || record.created_at);
+
+    return [{
+      title,
+      company,
+      location: 'Visakhapatnam, Andhra Pradesh, India',
+      category: String(record.department || record.category || '').trim() || undefined,
+      job_type,
+      work_mode,
+      experience,
+      is_fresher,
+      salary,
+      posted_at,
+      responsibilities: responsibilities.length > 0 ? responsibilities : undefined,
+      eligibility: eligibility.length > 0 ? eligibility : undefined,
+      skills,
+      short_description,
+      description,
+      apply_link: new URL(`/careers/${slug}`, url).href,
+    }];
+  });
+}
+
 /** Parse the employer's server-rendered Next.js vacancy records, not visible accordion text. */
 export function parseInnocitoVizagJobs(html: string, url: string, company: string): ExtractedCompanyCareerJob[] {
-  const chunks = [...html.matchAll(/self\.__next_f\.push\(\[1,("(?:\\.|[^"\\])*")\]\)/g)].flatMap((match) => {
-    try { return [JSON.parse(match[1]) as string]; } catch { return []; }
-  });
-  return embeddedJsonArray(chunks.join('\n'), 'jobs').flatMap((record) => {
+  return embeddedJsonArray(extractNextFlightChunks(html), 'jobs').flatMap((record) => {
     const location = String(record.location || '');
     const title = String(record.title || '').trim();
     const jobNumber = String(record.jobNumber || '').trim();
@@ -327,7 +464,8 @@ export async function scrapeVerifiedVizagPortal(url: string, company: string) {
   const pblTransport = host === 'jobs.pbltransport.co.in' && parsedUrl.pathname === '/jobs/Careers';
   const siemens = host === 'jobs.siemens.com' && parsedUrl.pathname === '/en_US/externaljobs/SearchJobs/Visakhapatnam';
   const shvintech = ['shvintech.com', 'www.shvintech.com'].includes(host) && /^\/careers\/?$/i.test(parsedUrl.pathname);
-  if (!successFactors && !wns && !fluentgrid && !idfc && !phenom && !marriott && !accor && !amazon && !hm && !celestinfo && !xtglobal && !sailsSoftware && !miracle && !innocito && !paytm && !radisson && !wipro && !concentrix && !cushman && !creditSaison && !growww && !dmart && !drReddy && !medfar && !rotork && !varex && !inventrax && !sriTech && !infinite && !pblTransport && !siemens && !shvintech) return null;
+  const hippoCloud = ['hippoclouds.com', 'www.hippoclouds.com'].includes(host) && /^\/careers\/?$/i.test(parsedUrl.pathname);
+  if (!successFactors && !wns && !fluentgrid && !idfc && !phenom && !marriott && !accor && !amazon && !hm && !celestinfo && !xtglobal && !sailsSoftware && !miracle && !innocito && !paytm && !radisson && !wipro && !concentrix && !cushman && !creditSaison && !growww && !dmart && !drReddy && !medfar && !rotork && !varex && !inventrax && !sriTech && !infinite && !pblTransport && !siemens && !shvintech && !hippoCloud) return null;
   if (siemens) {
     const listing = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
@@ -1020,6 +1158,10 @@ export async function scrapeVerifiedVizagPortal(url: string, company: string) {
     const jobs = parseShvintechVizagJobs(html, url, company);
     return { content: JSON.stringify({ jobs }), structuredJobs: jobs, count: jobs.length, resolvedUrl: url, source: 'direct_portal' as const };
   }
+  if (hippoCloud) {
+    const jobs = parseHippoCloudVizagJobs(html, url, company);
+    return { content: JSON.stringify({ jobs }), structuredJobs: jobs, count: jobs.length, resolvedUrl: url, source: 'direct_portal' as const };
+  }
   if (miracle) {
     const detailUrls = [...new Set(
       [...html.matchAll(/href=["'](?:https:\/\/careers\.miraclesoft\.com\/)?(?:open-positions\/)?open-positions-sub\?jobId=(MSSJ\d+)[^"']*["']/gi)]
@@ -1632,6 +1774,15 @@ export function resolveCanonicalCareerPortalUrl(rawUrl: string, companyName = ''
     lowerUrl.includes('shvintech.com/careers')
   ) {
     return VERIFIED_VIZAG_PORTALS['shvintech india'];
+  }
+
+  if (
+    lowerName.includes('hippo cloud') ||
+    lowerName.includes('hippocloud') ||
+    lowerUrl.includes('hippoclouds.com/careers') ||
+    lowerUrl.includes('hippocloudtechnologies.com')
+  ) {
+    return VERIFIED_VIZAG_PORTALS['hippo cloud technologies'];
   }
 
   return trimmed;

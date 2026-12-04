@@ -1875,3 +1875,126 @@ test('Company Career Fetch: word-order title matching and Direct Company Website
   };
   assert.equal(findUpgradeableThirdPartyMatches(directCutting, VERIFIED_VIZAG_PORTALS.brandix, existingIndex), null);
 });
+
+test('Hippo Cloud Technologies Next.js RSC portal retains active Visakhapatnam roles and excludes non-Vizag, closed, or expired roles', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    assert.equal(String(input), 'https://www.hippoclouds.com/careers');
+    const initialJobs = [
+      {
+        id: 2,
+        job_id: 'HC-JOB-2026-4344',
+        slug: 'customer-care-executive-4344',
+        title: 'Customer Care Executive',
+        department: 'IT',
+        employment_type: 'Full Time',
+        experience_level: 'fresher',
+        min_experience: null,
+        max_experience: '1',
+        fresher_eligible: false,
+        country: 'India',
+        city: 'Visakhapatnam',
+        office_address: 'HippoClouds Tech Park, Visakhapatnam',
+        work_mode: 'Onsite',
+        short_summary: 'Provide customer service in Hindi and English.',
+        about_role: 'Communicate with enterprise customers over voice calls and resolve support tickets.',
+        responsibilities: '1. Address customer inquiries.\n2. Maintain detailed interaction logs.',
+        deliverables: '',
+        education_requirements: 'B.Com or Any Graduate',
+        required_skills: ['MS Office', 'Hindi and English speaking fluency'],
+        preferred_skills: [],
+        salary_currency: 'INR',
+        min_salary: '10000',
+        max_salary: '15000',
+        is_salary_public: true,
+        benefits: ['Health Insurance'],
+        status: 'Published',
+        published_at: '$D2026-12-03T11:00:14.609Z',
+        closing_date: '$D2027-01-30T00:00:00.000Z',
+      },
+      {
+        id: 3,
+        job_id: 'HC-JOB-2026-5501',
+        slug: 'cloud-engineer-hyderabad-5501',
+        title: 'Cloud Engineer',
+        department: 'IT',
+        employment_type: 'Full Time',
+        experience_level: '2-4',
+        country: 'India',
+        city: 'Hyderabad',
+        office_address: 'HITEC City, Hyderabad',
+        work_mode: 'Onsite',
+        about_role: 'Manage multi-region cloud infrastructure and CI/CD pipelines from our Hyderabad hub.',
+        responsibilities: 'Operate Kubernetes clusters in Hyderabad.',
+        required_skills: ['AWS'],
+        status: 'Published',
+        published_at: '$D2026-12-03T11:00:14.609Z',
+        closing_date: '$D2027-01-30T00:00:00.000Z',
+      },
+      {
+        id: 4,
+        job_id: 'HC-JOB-2025-1001',
+        slug: 'expired-vizag-role-1001',
+        title: 'Expired Vizag Developer',
+        department: 'IT',
+        employment_type: 'Full Time',
+        experience_level: '1-3',
+        country: 'India',
+        city: 'Visakhapatnam',
+        work_mode: 'Onsite',
+        about_role: 'Expired Visakhapatnam software developer posting retained to verify closing_date filtering.',
+        required_skills: ['Node.js'],
+        status: 'Published',
+        published_at: '$D2025-01-01T00:00:00.000Z',
+        closing_date: '$D2025-03-01T00:00:00.000Z',
+      },
+      {
+        id: 5,
+        job_id: 'HC-JOB-2026-9999',
+        slug: 'closed-vizag-role-9999',
+        title: 'Closed Vizag Analyst',
+        department: 'IT',
+        employment_type: 'Full Time',
+        experience_level: '1-2',
+        country: 'India',
+        city: 'Visakhapatnam',
+        work_mode: 'Onsite',
+        about_role: 'Closed Visakhapatnam analyst posting retained to verify status filtering.',
+        required_skills: ['SQL'],
+        status: 'Closed',
+        published_at: '$D2026-12-01T00:00:00.000Z',
+        closing_date: '$D2027-03-01T00:00:00.000Z',
+      },
+    ];
+    const flightPayload = JSON.stringify(`7:["$","$L1b",null,${JSON.stringify({ initialJobs })}]`);
+    return new Response(`<html><body><script>self.__next_f.push([1,${flightPayload}])</script></body></html>`);
+  };
+  try {
+    assert.equal(
+      resolveCanonicalCareerPortalUrl('https://www.hippocloudtechnologies.com/careers', 'Hippo Cloud Technologies'),
+      VERIFIED_VIZAG_PORTALS['hippo cloud technologies'],
+    );
+    const result = await scrapeVerifiedVizagPortal(
+      VERIFIED_VIZAG_PORTALS['hippo cloud technologies'],
+      'Hippo Cloud Technologies',
+    );
+    assert.equal(result.count, 1);
+    assert.equal(result.structuredJobs[0].title, 'Customer Care Executive');
+    assert.equal(result.structuredJobs[0].location, 'Visakhapatnam, Andhra Pradesh, India');
+    assert.equal(result.structuredJobs[0].category, 'IT');
+    assert.equal(result.structuredJobs[0].job_type, 'Full-Time');
+    assert.equal(result.structuredJobs[0].work_mode, 'On-site');
+    assert.equal(result.structuredJobs[0].experience, 'Fresher');
+    assert.equal(result.structuredJobs[0].is_fresher, true);
+    assert.equal(result.structuredJobs[0].salary, '₹10,000 - ₹15,000');
+    assert.equal(result.structuredJobs[0].posted_at, '2026-12-03T11:00:14.609Z');
+    assert.equal(
+      result.structuredJobs[0].apply_link,
+      'https://www.hippoclouds.com/careers/customer-care-executive-4344',
+    );
+    assert.deepEqual(result.structuredJobs[0].skills, ['MS Office', 'Hindi and English speaking fluency']);
+    assert.match(result.structuredJobs[0].description, /Health Insurance/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

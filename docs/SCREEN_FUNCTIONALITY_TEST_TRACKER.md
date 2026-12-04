@@ -16,7 +16,7 @@
 - Scope: Public job display window (`src/lib/jobDisplayWindow.js`, `supabase/migrations/20261203232000_company_career_180d_public_display_window.sql`, `tests/job-display-window.test.mjs`).
 - Problem resolved:
   - User reported only seeing 2 Celestinfo jobs (`Azure Fabric Developer` 19d ago, `ClickHouse Data Consultant - Trainees` 27d ago) under `Recent Job Openings` even though all 8 active roles from `https://www.celestinfo.com/careers.html` were published.
-  - Root cause: `is_public_direct_job` / `isDirectPosting` return `false` for `Direct Company Website` (`isCompanyCareerPosting`) to keep the `Posted on VizagJobs` and `Official Company Jobs` tabs separate, which unintentionally subjected `Direct Company Website` jobs to the 30-day aggregator cutoff instead of the 180-day window—hiding Celestinfo's 7 Nov 1 roles (`32 days old`).
+  - Root cause: `is_public_direct_job` / `isDirectPosting` return `false` for `Direct Company Website` (`isCompanyCareerPosting`) to keep the `Posted on VizagJobs` and `Official Company Jobs` tabs separate, which unintentionally subjected `Direct Company Website` jobs to the 30-day aggregator cutoff instead of the 180-day windowΓÇöhiding Celestinfo's 7 Nov 1 roles (`32 days old`).
 - Fix implemented & applied:
   - Updated `isJobWithinPublicDisplayWindow` (`src/lib/jobDisplayWindow.js`) and `public.is_public_visible_job` + `public.query_public_jobs` (migration `20261203232000_company_career_180d_public_display_window.sql` applied on `fbyyfyhdglcpkhxskffj`) so `Direct Company Website` (`is_public_company_career_job`) roles stay publicly visible for 180 days (until archived or expired) while keeping `Posted on VizagJobs` (`tab=direct`) and `Official Company Jobs` (`tab=company`) cleanly separated.
 - Verification:
@@ -27,9 +27,9 @@
 
 - Scope: Direct-over-third-party prioritization, word-order title deduplication, and Brandix duplicate cleanup (`src/lib/companyCareerFetchAutomation.js`, `scripts/lib/pipeline-publish.mjs`, `scripts/lib/linked-db.mjs`, `scripts/auto-company-careers.mjs`, `scripts/auto-company-careers-15m.mjs`, `tests/company-career-fetch.test.mjs`).
 - Changes delivered:
-  - **Shared Title Deduplication & Word-Order Normalization (`getCompanyTitleDedupeKeys`)**: Added token-sorted + shorthand-expanded (`hr` → `human resources`, `sr`/`jr`/`asst`) title dedupe keys and reused them across `buildCompanyExistingJobIndex`, `shouldSkipCompanyCareerJob`, `scripts/lib/pipeline-publish.mjs`, and `scripts/auto-company-careers-15m.mjs` so flipped titles (`Technical Executive` vs `Executive - Technical`, `HR Executive` vs `Executive - Human Resources`, `Production Executive` vs `Executive - Production`) deduplicate cleanly across Direct and Naukri pipelines.
+  - **Shared Title Deduplication & Word-Order Normalization (`getCompanyTitleDedupeKeys`)**: Added token-sorted + shorthand-expanded (`hr` ΓåÆ `human resources`, `sr`/`jr`/`asst`) title dedupe keys and reused them across `buildCompanyExistingJobIndex`, `shouldSkipCompanyCareerJob`, `scripts/lib/pipeline-publish.mjs`, and `scripts/auto-company-careers-15m.mjs` so flipped titles (`Technical Executive` vs `Executive - Technical`, `HR Executive` vs `Executive - Human Resources`, `Production Executive` vs `Executive - Production`) deduplicate cleanly across Direct and Naukri pipelines.
   - **Prioritize Direct Company Website Over Naukri/Third-Party Portals**: Added `isThirdPartyJobRecord`, `findUpgradeableThirdPartyMatches`, and `upgradeThirdPartyJobToDirect` so when an official company portal scrape matches active third-party job(s) (e.g. Naukri/LinkedIn) with no Direct listing yet, `auto-company-careers.mjs` and `auto-company-careers-15m.mjs` upgrade the existing listing in-place (`apply_link`, `source_name = 'Direct Company Website'`, `source_url`) and archive older third-party duplicates.
-  - **Brandix Production Cleanup**: Upgraded 6 active Brandix listings (`Senior Executive - Projects`, `Executive - Projects`, `Senior Executive - Engineering`, `Senior Executive — Environmental & Sustainability`, `Executive - Production`, `Executive - Industrial Engineering`) to their official `careers.brandix.com` links (`Direct Company Website`) and archived 38 stale (>30d) or duplicate Naukri/LinkedIn Brandix rows, leaving 21 unique published Brandix roles (20 Direct Company Website + 1 active Naukri `Graduate Trainee`).
+  - **Brandix Production Cleanup**: Upgraded 6 active Brandix listings (`Senior Executive - Projects`, `Executive - Projects`, `Senior Executive - Engineering`, `Senior Executive ΓÇö Environmental & Sustainability`, `Executive - Production`, `Executive - Industrial Engineering`) to their official `careers.brandix.com` links (`Direct Company Website`) and archived 38 stale (>30d) or duplicate Naukri/LinkedIn Brandix rows, leaving 21 unique published Brandix roles (20 Direct Company Website + 1 active Naukri `Graduate Trainee`).
 - Verification:
   - `node --test tests/company-career-fetch.test.mjs`: 71/71 subtests passed (including word-order title matching and Direct-over-Naukri upgrade tests).
   - `npm run lint`: 0 errors, 0 warnings.
@@ -56,9 +56,9 @@
 
 - Scope: S035 `/admin/jobs/:jobId/applications` (`src/lib/outreachTracking.js`, `src/lib/bulkWhatsAppOutreach.js`, `src/lib/applicationFilters.js`, `src/components/jobApplications/ApplicationFilters.jsx`, `src/components/jobApplications/BulkWhatsAppDialog.jsx`, `src/components/jobApplications/JobApplicationCard.jsx`, `src/pages/AdminJobApplicationsPage.jsx`, `src/services/jobApplications.js`, `src/services/jobCandidatesQuery.js`, `src/services/jobSuitableProfiles.js`, `tests/bulk-whatsapp-outreach.test.mjs`, `tests/outreach-tracking-and-filters.test.mjs`).
 - Feature delivered:
-  - **Multi-Select Applicant Bar & Sticky Action Bar (`AdminJobApplicationsPage.jsx`, `JobApplicationCard.jsx`)**: Added per-card 44×44px selection checkboxes, `Select all visible`, `Pick top 20 with phone` batch shortcut, selection counts, and a sticky bottom action bar when applicants are selected.
-  - **Option 1 — Add to WhatsApp Group via `.vcf` Contact Export (`BulkWhatsAppDialog.jsx`, `buildVCardContacts`)**: Generates a single RFC 2426 vCard 3.0 `.vcf` download for selected applicants (auto-prefixed e.g. `VJ - <JobTitle> - <Name>`, deduplicated by normalized digits, skipping missing/invalid numbers) with a 3-step guide to import once and search the prefix inside WhatsApp New Group / Add Members.
-  - **Option 2 — Rapid WhatsApp Message Queue (`BulkWhatsAppDialog.jsx`, `renderBulkWhatsAppMessage`)**: Step-by-step queue modal with `WhatsApp Group Invite`, `Shortlisted Update`, `Interview Pass` (with batch fallback fields), and `Custom Message` templates (`— Jobs In Vizag Team` sign-off), live personalized preview, `Open in WhatsApp & Next →`, skip/jump controls, and progress tracking.
+  - **Multi-Select Applicant Bar & Sticky Action Bar (`AdminJobApplicationsPage.jsx`, `JobApplicationCard.jsx`)**: Added per-card 44├ù44px selection checkboxes, `Select all visible`, `Pick top 20 with phone` batch shortcut, selection counts, and a sticky bottom action bar when applicants are selected.
+  - **Option 1 ΓÇö Add to WhatsApp Group via `.vcf` Contact Export (`BulkWhatsAppDialog.jsx`, `buildVCardContacts`)**: Generates a single RFC 2426 vCard 3.0 `.vcf` download for selected applicants (auto-prefixed e.g. `VJ - <JobTitle> - <Name>`, deduplicated by normalized digits, skipping missing/invalid numbers) with a 3-step guide to import once and search the prefix inside WhatsApp New Group / Add Members.
+  - **Option 2 ΓÇö Rapid WhatsApp Message Queue (`BulkWhatsAppDialog.jsx`, `renderBulkWhatsAppMessage`)**: Step-by-step queue modal with `WhatsApp Group Invite`, `Shortlisted Update`, `Interview Pass` (with batch fallback fields), and `Custom Message` templates (`ΓÇö Jobs In Vizag Team` sign-off), live personalized preview, `Open in WhatsApp & Next ΓåÆ`, skip/jump controls, and progress tracking.
   - **Separate Outreach Badges & Filters (`outreachTracking.js`, `ApplicationFilters.jsx`, `JobApplicationCard.jsx`, `recordApplicationsOutreach`)**: Persists WhatsApp template outreach (`Group Invite Sent`, `Shortlist Msg Sent`, `Interview Pass Sent`, `Custom Msg Sent`) and `.vcf` export tracking (`VCF Downloaded`) inside `profile_snapshot.outreach` without altering hiring status (`Interview Scheduled`, `Screened / Shortlisted`, `Applied`, etc.). Added clickable Status and Outreach quick-filter chips plus a `WhatsApp / VCF` filter dropdown (`Needs Outreach`, `Group Invite Not Sent Yet`, `VCF Not Downloaded Yet`, per-template filters) so newly applied candidates can be reached without duplicates.
 - Verification:
   - `node --test tests/outreach-tracking-and-filters.test.mjs tests/bulk-whatsapp-outreach.test.mjs tests/application-filters.test.mjs tests/recruiter-pipeline.test.mjs tests/copy-job-applicants.test.mjs tests/application-export.test.mjs`: 31/31 tests passed.
@@ -94,8 +94,8 @@
     - Automatically excludes the source job (`excludeJobId`) so a job cannot be copied onto itself, supports choosing `Filtered` vs `All Applicants` when filters are active, optionally includes already-assigned Suitable Profiles on the source job, deduplicates across direct applications / registered apply clicks, and transparently reports skipped entries (withdrawn, guest-only quick-apply leads without student accounts, or anonymous click visitors).
     - Hardened `<dialog>` accessibility & dismissal (`aria-labelledby`, `closedby="any"`, and progressive outside-click fallback).
   - **Admin Entry Points & Suitable Profiles Visibility**:
-    - **S035 (`/admin/jobs/:jobId/applications`)**: Added `🌟 Copy Applicants to Job` button next to `Download Excel`, success banner with direct target job link, plus `Direct Applicants` / `🌟 Suitable Profiles` tabs (`?tab=suitable`) so admin can immediately review copied candidates on the target job.
-    - **S031 / S032 (`/admin/jobs`, `/admin/admin-jobs`) & `JobApplicantsModal.jsx`**: Added `🌟 Copy Applicants` button on job cards with applications/clicks and inside `JobApplicantsModal` (guarding `Esc` / backdrop dismissal while the copy dialog is open).
+    - **S035 (`/admin/jobs/:jobId/applications`)**: Added `≡ƒîƒ Copy Applicants to Job` button next to `Download Excel`, success banner with direct target job link, plus `Direct Applicants` / `≡ƒîƒ Suitable Profiles` tabs (`?tab=suitable`) so admin can immediately review copied candidates on the target job.
+    - **S031 / S032 (`/admin/jobs`, `/admin/admin-jobs`) & `JobApplicantsModal.jsx`**: Added `≡ƒîƒ Copy Applicants` button on job cards with applications/clicks and inside `JobApplicantsModal` (guarding `Esc` / backdrop dismissal while the copy dialog is open).
 - Verification:
   - `node --test tests/copy-job-applicants.test.mjs tests/job-suitable-profiles.test.mjs tests/application-filters.test.mjs tests/admin-link-company.test.mjs tests/query-throttling-and-caching.test.mjs tests/applied-jobs-count-cache.test.mjs`: 32/32 assertions passed.
   - `npx eslint` across all 10 created/modified JS/JSX files: 0 errors, 0 warnings.
@@ -145,7 +145,7 @@
     - Updated `query_public_jobs` to filter/paginate IDs first and join full slim columns only for the 12 winning rows.
     - Removed TOASTed `description` decompression from `is_public_it_job` and `matches_public_job_category` (matching client `LIST_COLUMNS` behavior) and skipped category helper execution when `p_category = 'all'`.
 - Verification:
-  - Applied migration `20261127072500` to linked Supabase DB and repaired remote migration history; `EXPLAIN ANALYZE` for `query_public_jobs(..., 'it', ..., page=2)` dropped from ~395–550 ms to **84.36 ms**.
+  - Applied migration `20261127072500` to linked Supabase DB and repaired remote migration history; `EXPLAIN ANALYZE` for `query_public_jobs(..., 'it', ..., page=2)` dropped from ~395ΓÇô550 ms to **84.36 ms**.
   - `node --test tests/server-side-pagination-and-stats.test.mjs tests/job-filters.test.mjs`: 87/87 assertions passed.
   - `npx eslint` on touched files: 0 errors, 0 warnings.
   - `npm run build`: compiled cleanly in 14.12s (1,165 sitemap URLs).
@@ -156,7 +156,7 @@
 - Feature delivered:
   - **Client-Side Canvas Poster Renderer (`src/lib/jobPosterGenerator.js`)**:
     - Renders branded job cards with dynamic word-wrapping, highlight tiles (Job Type, Experience, Compensation / Work Mode, Category), top skill chips, canonical URL, and a lazy-loaded scannable `qrcode` linking straight to the job page.
-    - Supports 3 aspect ratios: `Portrait (4:5)` (1080×1350), `Status / Story (9:16)` (1080×1920), and `Square (1:1)` (1080×1080), plus 3 color themes (`Vizag Cyan`, `Direct Emerald`, `Royal Indigo`).
+    - Supports 3 aspect ratios: `Portrait (4:5)` (1080├ù1350), `Status / Story (9:16)` (1080├ù1920), and `Square (1:1)` (1080├ù1080), plus 3 color themes (`Vizag Cyan`, `Direct Emerald`, `Royal Indigo`).
     - Handles both camelCase public job models and raw snake_case DB rows from Admin/Employer dashboards.
   - **Accessible Poster Preview Modal (`src/components/JobPosterModal.jsx`)**:
     - Built with native `<dialog closedby="any">` + `showModal()` + pointer-coordinate light-dismiss fallback and CSS `dialog:modal` / `dialog::backdrop` `overscroll-behavior: contain`.
@@ -183,7 +183,7 @@
     - `get_public_job_stats()` computes `activeJobs`, `companies`, `newThisWeek`, `categories`, `postedToday`, `directCount`, and `companyCount` in a 123-byte payload (cached 5 min client-side + `sessionStorage`).
     - `query_public_jobs(...)` executes tab, category/branch, jobType, freshness, source, exact company, and multi-token search filtering in Postgres and returns only the requested 12-row slice (~16 KB) plus exact `total` and `totalPages`.
   - **SSR & Matching Optimization (`HomePage.jsx`)**:
-    - Unfiltered Page 1–2 on `HomePage` serves directly from the 24-job SSR bootstrap without downloading the full catalog; Pages 3+ and filtered/searched queries fetch 12-row slices via `usePaginatedPublicJobs`.
+    - Unfiltered Page 1ΓÇô2 on `HomePage` serves directly from the 24-job SSR bootstrap without downloading the full catalog; Pages 3+ and filtered/searched queries fetch 12-row slices via `usePaginatedPublicJobs`.
     - Personalized `Jobs for You` matching pool loads on demand (capped at 250 recent jobs) only when an authenticated student with a complete profile opens that tab.
   - **Targeted `SimilarJobs.jsx` & Sub-Page Pagination**:
     - `SimilarJobs.jsx` checks `readCachedPublicJobs()` first and otherwise fetches only 18 category-matched candidates via `fetchPaginatedPublicJobs`.
@@ -296,7 +296,7 @@
       - Last fetched relative and full dates.
       - Next scheduled fetch date with status badges (`Due Now` vs `In X days`).
       - Live jobs count with direct links to view jobs.
-      - 1-click `⚡ Fetch Now` action enabling admin to manually trigger extraction and publishing for any individual company directly from the browser.
+      - 1-click `ΓÜí Fetch Now` action enabling admin to manually trigger extraction and publishing for any individual company directly from the browser.
     - Fully responsive: Desktop table view + mobile card view; collapsible with a single click.
 - Automated verification:
   - `node --test tests/company-career-fetch.test.mjs`: 55/55 passed.
@@ -311,9 +311,9 @@
   - Recording placement fees required navigating away from job application pipelines.
   - Admin had no real-time notification when recruiters hired or joined candidates.
 - Solution delivered:
-  - **Screen S081 `/admin/placements`**: Central recruitment & placement oversight dashboard tracking all candidates hired or joined across all companies (direct job applications and suitable profiles). Provides financial summary cards (Total Hired, Pending Fee Collection count, Paid Placements count, Total Fees Collected in ₹), search by candidate or company name, fee status filters (`All Hires`, `Pending Fee`, `Paid Placements`), mobile-friendly Cards vs Table view toggle, and 1-click WhatsApp/Call/Resume and Payment status actions.
-  - **Candidate Placement Badging on S044 (`/admin/students`)**: Displays `🎉 Placed at [Company] · [Job Title]` badge on candidate cards and table rows with direct click-to-edit placement fee status.
-  - **1-Click Fee Recording on S035 (`/admin/jobs/:jobId/applications`)**: Applications marked as `hired` or `joined` show a `💎 Record Placement Fee` button (or `💎 Edit Fee` if already paid) opening `AdminCandidatePaymentModal` with pre-filled company and job details.
+  - **Screen S081 `/admin/placements`**: Central recruitment & placement oversight dashboard tracking all candidates hired or joined across all companies (direct job applications and suitable profiles). Provides financial summary cards (Total Hired, Pending Fee Collection count, Paid Placements count, Total Fees Collected in Γé╣), search by candidate or company name, fee status filters (`All Hires`, `Pending Fee`, `Paid Placements`), mobile-friendly Cards vs Table view toggle, and 1-click WhatsApp/Call/Resume and Payment status actions.
+  - **Candidate Placement Badging on S044 (`/admin/students`)**: Displays `≡ƒÄë Placed at [Company] ┬╖ [Job Title]` badge on candidate cards and table rows with direct click-to-edit placement fee status.
+  - **1-Click Fee Recording on S035 (`/admin/jobs/:jobId/applications`)**: Applications marked as `hired` or `joined` show a `≡ƒÆÄ Record Placement Fee` button (or `≡ƒÆÄ Edit Fee` if already paid) opening `AdminCandidatePaymentModal` with pre-filled company and job details.
   - **Real-Time Notification Bell Alerts**: Supabase Realtime listeners on `job_applications` and `job_suitable_profiles` push hire alerts to `QuestionNotificationBell` when an applicant is moved to `hired` or `joined`. Unpaid placements increment the unread badge and link directly to `/admin/placements`.
 - Verification:
   - `tests/admin-placements.test.mjs`: 3/3 passed.
@@ -324,7 +324,7 @@
 ## QA-2026-11-03-Paytm-Cushman-Directory-Activation
 
 - Scope: S055 `/companies`; activate the next two high-priority verified employers, Paytm and Cushman & Wakefield. No new route or dialog.
-- Fresh official-feed verification: Paytm returned 1 current exact-Vizag Lever posting with a 3,099-character description and direct employer application URL; Cushman & Wakefield returned 4 active Workday roles with validated requisition IDs, Vizag evidence, 2,467–3,972-character descriptions and direct application links.
+- Fresh official-feed verification: Paytm returned 1 current exact-Vizag Lever posting with a 3,099-character description and direct employer application URL; Cushman & Wakefield returned 4 active Workday roles with validated requisition IDs, Vizag evidence, 2,467ΓÇô3,972-character descriptions and direct application links.
 - Production verification: both exact career URLs now match `verified_careers_url`; directory approval and scheduled-scrape flags are true. Anonymous REST sees both records and 21 approved companies total.
 - Automated verification: company-directory tests passed 14/14 and the complete company-career fetch suite passed 48/48.
 - Evidence: `docs/qa/2026-11-03/paytm-cushman-directory-activation.md`. Functional and mobile rendered retest remain pending because the already-open browser retained its valid 10-minute cache of the previous 19-company response; database/API success is not counted as rendered E2E evidence.
@@ -360,7 +360,7 @@
 ## QA-2026-11-03-Verified-Company-Career-15m-Automation
 
 - Scope: Automated 15-minute background pipeline for verified company career portals (`scripts/auto-company-careers-15m.mjs`, `scripts/lib/linked-db.mjs`, `scripts/lib/job-rewriter.mjs`, `scripts/setup-windows-automation.ps1`, `supabase/migrations/20261103094000_company_careers_last_fetched_at.sql`).
-- Operating Windows: Daily between 06:00 AM – 10:00 AM and 06:00 PM – 10:00 PM IST (checked and enforced via IST timezone offset).
+- Operating Windows: Daily between 06:00 AM ΓÇô 10:00 AM and 06:00 PM ΓÇô 10:00 PM IST (checked and enforced via IST timezone offset).
 - 7-Day Cooldown Enforcement: Added `last_fetched_at timestamptz` column and index on `public.companies`. Rotates one company per tick (`ORDER BY last_fetched_at ASC NULLS FIRST`), updating timestamp immediately upon processing to prevent re-fetching for 7 days.
 - 30-Day Age Limit Filter: Strict gate dropping any job with `posted_at` older than 30 days.
 - Deduplication: Verified in production against 5,000+ job database rows using normalized URLs, slugs, and canonical `company::title` signatures. Correctly detected and skipped duplicate roles (e.g. Concentrix duplicate role, Wipro `Production Agent L1`).
@@ -386,7 +386,7 @@
 - Production database verification: both exact career URLs now match `verified_careers_url`; directory approval and scheduled-scrape flags are true. Anonymous REST verification sees both approved records.
 - Initial rendered production retest failed because the deployed public query selected the absent optional `linkedin_url` column and rendered zero companies. The deployed scoped fix removes that dependency and enforces verified-only filtering through live, memory, browser-cache and render boundaries; the post-deployment retest loaded 19 verified companies.
 - Automated verification: company-directory tests passed 14/14; Wipro and Concentrix native extractor tests passed; targeted ESLint and the Vite production build passed. The broader pre-existing career-pipeline suite remains red at `tests/company-career-fetch.test.mjs:712`, where its mocked legacy publication is no longer classified as an on-platform direct posting (`false !== true`); this assertion is outside the directory/badge change.
-- Rendered production verification after deployment: desktop directory loading and verified-only counts passed. At 390×844, searches for Wipro and Concentrix each returned exactly one card with the visible `Verified careers` badge, exact company-job link and exact official-careers link; root/body widths stayed within the viewport. Mobile UI for this scoped card/badge change passed. Overall S055 functional E2E remains In progress because the external portals were not opened from the public cards during this retest.
+- Rendered production verification after deployment: desktop directory loading and verified-only counts passed. At 390├ù844, searches for Wipro and Concentrix each returned exactly one card with the visible `Verified careers` badge, exact company-job link and exact official-careers link; root/body widths stayed within the viewport. Mobile UI for this scoped card/badge change passed. Overall S055 functional E2E remains In progress because the external portals were not opened from the public cards during this retest.
 - Evidence: `docs/qa/2026-11-03/wipro-concentrix-directory-activation.md`.
 
 ## QA-2026-11-03-Admin-Companies-Bulk-Scraper
@@ -409,17 +409,17 @@
 
 - Scope: S007 `/`; `ScrollToTop.jsx`, `JobSourceTabs.jsx`, and `tests/scroll-to-top.test.mjs`. No new route, dialog or data-source behavior.
 - Fixed the page jump when changing source tabs: global scroll restoration now runs only when the pathname changes, while notification-click tracking continues to react to query parameters. Same-page `?tab=` filter updates preserve the current viewport.
-- Reworked the mobile source selector from a tall 2×2 block into a compact four-column segmented control with all tabs visible, equal 68.5px widths, 59px touch heights, short mobile labels, counts, and distinct inactive surfaces. Desktop labels and layout remain unchanged.
-- Functional evidence: Playwright/Edge changed tabs at `scrollY=360` on desktop and 320×740 mobile; both finished at `scrollY=360` (zero movement), with the correct URL, selected tab and results heading. Functional E2E remains In progress because authenticated Jobs for You ranking was not retested.
-- Mobile UI evidence: 320×740 rendered width stayed exactly 320px, the tablist was 296×69px, all four controls remained visible without wrapping or horizontal overflow, and the selected Company state/banner rendered correctly. No Vite overlay or console warnings/errors. Broader device/browser acceptance remains In progress.
+- Reworked the mobile source selector from a tall 2├ù2 block into a compact four-column segmented control with all tabs visible, equal 68.5px widths, 59px touch heights, short mobile labels, counts, and distinct inactive surfaces. Desktop labels and layout remain unchanged.
+- Functional evidence: Playwright/Edge changed tabs at `scrollY=360` on desktop and 320├ù740 mobile; both finished at `scrollY=360` (zero movement), with the correct URL, selected tab and results heading. Functional E2E remains In progress because authenticated Jobs for You ranking was not retested.
+- Mobile UI evidence: 320├ù740 rendered width stayed exactly 320px, the tablist was 296├ù69px, all four controls remained visible without wrapping or horizontal overflow, and the selected Company state/banner rendered correctly. No Vite overlay or console warnings/errors. Broader device/browser acceptance remains In progress.
 - Automated verification: scroll dependency test 2/2, job publish notification regression test, job filter regression test, changed-file ESLint and `npm run build` passed; existing large-chunk/Browserslist warnings remain.
 
 ## QA-2026-11-02-Home-Four-Job-Source-Tabs
 
 - Scope: S007 `/`; `JobSourceTabs.jsx`, `JobFilters.jsx`, `HomePage.jsx`, `jobDirectPosting.js`, `jobFilters.js`, and focused tests. No new route or dialog.
 - Replaced the three-way feed with four candidate-facing tabs: All Jobs; Posted on VizagJobs (employer/admin posts); Official Company Jobs (verified company-career imports); and Jobs for You (profile matching). Career imports are explicitly excluded from the on-platform classifier instead of relying on display labels alone.
-- Functional evidence: local Playwright/Edge exercised All → Official Company Jobs → Posted on VizagJobs → Jobs for You using live public data. URL state, selected tab, headings, banners, counts (1,005 all / 40 platform / 74 company on the final pass), and signed-out matching prompt passed. Authenticated profile ranking remains pending, so Functional E2E stays In progress.
-- Mobile UI evidence: Playwright/Edge at 320×740 verified a 2×2 tab grid, 139px-wide and 58–61px-high controls, selected Company state, banner, 320px document width with no horizontal overflow, no Vite overlay, and no console warnings/errors. Existing fixed feedback/chat controls can overlay lower-page content while scrolling and remain outside this scoped tab change; broader device/browser acceptance remains In progress.
+- Functional evidence: local Playwright/Edge exercised All ΓåÆ Official Company Jobs ΓåÆ Posted on VizagJobs ΓåÆ Jobs for You using live public data. URL state, selected tab, headings, banners, counts (1,005 all / 40 platform / 74 company on the final pass), and signed-out matching prompt passed. Authenticated profile ranking remains pending, so Functional E2E stays In progress.
+- Mobile UI evidence: Playwright/Edge at 320├ù740 verified a 2├ù2 tab grid, 139px-wide and 58ΓÇô61px-high controls, selected Company state, banner, 320px document width with no horizontal overflow, no Vite overlay, and no console warnings/errors. Existing fixed feedback/chat controls can overlay lower-page content while scrolling and remain outside this scoped tab change; broader device/browser acceptance remains In progress.
 - Automated verification: `job-direct-posting.test.mjs` 29/29 and `job-filters.test.mjs` 85/85 passed; changed-file ESLint passed; `npm run build` completed successfully (existing large-chunk warning only).
 
 ## QA-2026-11-02-Session-Storage-Access-Denied-Fix
@@ -454,7 +454,7 @@
 - Root cause: Naukri scheduled runs failed from October 27-31 after the Apify account reached its monthly usage hard limit. Commit `a6870f7` then removed the cron trigger on October 31 and left the workflow manual-only, so no Naukri pipeline ran on November 1 or 2.
 - Restored the independent `30 10 * * *` GitHub Actions schedule (4:00 PM IST daily). Each run fetches Naukri jobs, removes existing/duplicate listings, SEO-optimizes eligible jobs, publishes them to `public.jobs`, and uploads its automation report.
 - Live production test: manually dispatched GitHub Actions run `41476655196` on November 2. The run passed checkout/setup and published at least three fetched and SEO-optimized Naukri listings to `public.jobs`: Diploma Engineer Trainee (Endurance Technologies), Content Operations Trainee (Physicswallah), and Apprentice Customer Service (Voice) (American Express). The batch remained in progress when evidence was recorded.
-- Functional E2E: In progress. The fetch → SEO → publish journey passed for three listings, verified by production rows and timestamps; final workflow conclusion and report artifact remain pending. Mobile UI: not applicable; no UI changed.
+- Functional E2E: In progress. The fetch ΓåÆ SEO ΓåÆ publish journey passed for three listings, verified by production rows and timestamps; final workflow conclusion and report artifact remain pending. Mobile UI: not applicable; no UI changed.
 
 ## QA-2026-11-02-Automated-Production-Bug-Fixer-Pipeline
 
@@ -599,8 +599,8 @@
 
 ## QA-2026-11-01-Verified-Careers-Badge
 
-- Added a green “Verified careers” badge beside company names in Admin Companies and the public `/companies` directory. It requires directory approval and an exact match between the saved and verified careers URLs.
-- Added an Admin Companies “Verified careers” filter with a matching-company count. Changing the current careers URL hides the badge until that URL is verified.
+- Added a green ΓÇ£Verified careersΓÇ¥ badge beside company names in Admin Companies and the public `/companies` directory. It requires directory approval and an exact match between the saved and verified careers URLs.
+- Added an Admin Companies ΓÇ£Verified careersΓÇ¥ filter with a matching-company count. Changing the current careers URL hides the badge until that URL is verified.
 - Replaced the public card's unconditional employer-verification icon with the specific careers-verification badge. Bumped directory cache version so old cached records are refreshed.
 - Functional E2E: reopened/pending authenticated admin filter and URL-change journey. Mobile UI: reopened/pending browser evidence for both affected screens; badge/header wraps at narrow widths in source.
 
@@ -679,7 +679,7 @@
 - Scope: employer registration/profile, admin company editor, and public `/companies` directory cards.
 - Added optional official LinkedIn company-page URL capture for employer registration and profile updates.
 - Added admin LinkedIn URL editing for directory companies and a visible LinkedIn button on public company cards.
-- Added LinkedIn editing and admin-created LinkedIn capture for self-registered companies in `Admin → Employers`.
+- Added LinkedIn editing and admin-created LinkedIn capture for self-registered companies in `Admin ΓåÆ Employers`.
 - Added Supabase migration `supabase/migrations/20261031120000_company_linkedin_profile.sql` for `employer_profiles.linkedin_url` and `companies.linkedin_url`.
 - Functional E2E & Mobile UI: Pending authenticated registration/admin/public-directory journey evidence.
 
@@ -720,12 +720,12 @@
   - Previously, employer candidate views (`JobApplicationCard` and `JobApplicationTable`) displayed candidate mobile numbers and email addresses in plaintext immediately. Employers scrolling past lists exposed student private contacts, and there was no automatic pipeline progression to `viewed` or candidate notifications when an employer viewed contact details or opened resumes.
 - Solution delivered:
   - Contact privacy masking:
-    - Built `src/lib/contactMasking.js` with `maskPhoneNumber` (e.g. `98••••••10`, `+91 98••••••10`) and `maskEmail` (e.g. `ki••••••@gmail.com`).
+    - Built `src/lib/contactMasking.js` with `maskPhoneNumber` (e.g. `98ΓÇóΓÇóΓÇóΓÇóΓÇóΓÇó10`, `+91 98ΓÇóΓÇóΓÇóΓÇóΓÇóΓÇó10`) and `maskEmail` (e.g. `kiΓÇóΓÇóΓÇóΓÇóΓÇóΓÇó@gmail.com`).
     - Configured default masking in employer login (`!isAdmin`) for both candidate card view and candidate table view, preserving domain information while hiding sensitive digits and usernames.
   - Interactive reveal & automatic status update to `viewed`:
-    - Added accessible `👁 View` action buttons for phone number, email address, and WhatsApp outreach.
+    - Added accessible `≡ƒæü View` action buttons for phone number, email address, and WhatsApp outreach.
     - When an employer clicks to view phone, email, WhatsApp, or opens the resume (PDF):
-      - Reveals the contact information inline immediately with a `✓ Contact Revealed` badge.
+      - Reveals the contact information inline immediately with a `Γ£ô Contact Revealed` badge.
       - Automatically changes the application stage to `viewed` if currently in `applied`, `external_click`, or `suitable` stage.
       - Seamlessly updates employer funnel counts and table rows.
   - Web & in-application notifications:
@@ -800,7 +800,7 @@
     - Handles browser permission states (`default`, `granted`, `denied`, `unsupported`), asks for user permission, registers the service worker push subscription with VAPID public key, and persists to `web_push_subscriptions` linked to `user_id`.
     - Mobile-first, accessible, responsive design with clear benefits ("Get notified instantly if the employer shortlists you, reviews your profile, or schedules an interview").
   - Built `src/lib/applicationPushNotify.js`:
-    - Tailors contextual push notification title and message based on application status: `interview_scheduled` ("🎉 Interview Scheduled!"), `shortlisted` ("⭐ Application Shortlisted!"), `reviewed` ("👀 Application Reviewed"), `hired` ("🎊 Congratulations - You are Hired!"), `rejected` ("Application Status Updated").
+    - Tailors contextual push notification title and message based on application status: `interview_scheduled` ("≡ƒÄë Interview Scheduled!"), `shortlisted` ("Γ¡É Application Shortlisted!"), `reviewed` ("≡ƒæÇ Application Reviewed"), `hired` ("≡ƒÄè Congratulations - You are Hired!"), `rejected` ("Application Status Updated").
     - Formats target URL to deep link into `/student/applied-jobs?application=:id` so tapping the push alert immediately spotlights the specific application.
   - Built serverless dispatch API `api/notify-application-status.js`:
     - Dispatches Web Push notifications using `web-push` library and VAPID credentials.
@@ -831,10 +831,10 @@
   - Built mobile-first, accessible `AdminUserCredentialsModal.jsx` displaying:
     - Live authentication overview: Email status badge (Confirmed / Pending), Last login time, Registered date, Password active badge, Phone number, and User ID.
     - Editable Login Email field with automatic confirmation & profile sync.
-    - Editable New Password field with Show/Hide toggle and 1-click "🎲 Generate Strong Password" button.
-    - Post-update 1-click "📋 Copy Login Details" and "💬 Send to User on WhatsApp" actions.
-  - Integrated into `AdminEmployersPage.jsx`: added "🔑 Login & Status" button to each employer card and wired state synchronization.
-  - Integrated into `AdminStudentsPage.jsx`, `CandidateSearchCard.jsx`, and `CandidateTableView.jsx`: added "🔑 Login & Status" button to each registered candidate card and table row with live state synchronization.
+    - Editable New Password field with Show/Hide toggle and 1-click "≡ƒÄ▓ Generate Strong Password" button.
+    - Post-update 1-click "≡ƒôï Copy Login Details" and "≡ƒÆ¼ Send to User on WhatsApp" actions.
+  - Integrated into `AdminEmployersPage.jsx`: added "≡ƒöæ Login & Status" button to each employer card and wired state synchronization.
+  - Integrated into `AdminStudentsPage.jsx`, `CandidateSearchCard.jsx`, and `CandidateTableView.jsx`: added "≡ƒöæ Login & Status" button to each registered candidate card and table row with live state synchronization.
 - Automated checks:
   - `node --test tests/*.test.mjs` passed 231/231 tests (including 11 new tests in `tests/admin-user-credentials.test.mjs`).
   - `npm run lint` clean (0 errors, 0 warnings).
@@ -850,20 +850,20 @@
     1. In database `job_applications` row `4836ee92-c628-4a97-be60-6d942df6483d` (Badamsetti Indrani for job `a3a07a3b-ff91-42ad-a2ce-db52a9876f85`), when the admin toggled star and then unstarred, `updateApplicationStar` saved `{ is_starred: false, isStarred: false }` into `profile_snapshot`, overwriting the candidate snapshot in the database.
     2. In `AdminJobApplicationsPage.jsx`, applications were loaded via `fetchJobApplications` which did not join with `student_profiles`. Because `profile_snapshot` had no name, candidate name became blank and searching for "indrani" returned 0 results.
     3. In React state, `handleApplicationUpdate` did a shallow merge `{ ...row, ...updated }` which replaced `row.profileSnapshot` with `updated.profileSnapshot` (lacking candidate details).
-    4. If the user had the "⭐ Starred" toolbar toggle active, unstarring a candidate excluded them immediately because they were no longer starred.
+    4. If the user had the "Γ¡É Starred" toolbar toggle active, unstarring a candidate excluded them immediately because they were no longer starred.
 - Solution delivered:
   - Repaired and restored Badamsetti Indrani's complete `profile_snapshot` in live database (`fullName: 'Badamsetti indrani'`, `degree: 'B.Com'`, `skills`, `phone`, `college`, `branch: 'Commerce'`, `graduationYear: 2026`).
   - Backfilled and verified all applications in `job_applications` to guarantee complete snapshots from `student_profiles`.
   - Deployed database migration `supabase/migrations/20261024220000_application_star_and_admin_notes.sql` adding dedicated columns `is_starred`, `starred_at`, and `admin_notes` to `job_applications` with index and RLS policy `Admins update job applications`.
   - Resolved star persistence on reload: `fetchJobCandidates` and `fetchJobApplications` now load persisted `is_starred` directly from database column `job_applications.is_starred`.
   - Implemented automatic **Starred Profiles Appear First** in `src/lib/applicationFilters.js`: in default sort (`newest`), all starred and admin-recommended profiles automatically bubble to the top of the applications list.
-  - Updated sort options in `ApplicationFilters.jsx` confirming starred candidates appear first (`⭐ Starred first · Newest`).
+  - Updated sort options in `ApplicationFilters.jsx` confirming starred candidates appear first (`Γ¡É Starred first ┬╖ Newest`).
   - Updated `updateApplicationStar` in `src/services/jobApplications.js` to accept `existingProfileSnapshot`, query `student_profiles` if name is missing, and deep merge so candidate personal/educational facts are NEVER overwritten or lost.
   - Updated `fetchJobApplications` to enrich candidate records from `student_profiles` when snapshot is incomplete.
   - Updated `AdminJobApplicationsPage.jsx` to load via `fetchJobCandidates(jobId)` (joining `student_profiles` via `get_job_applicant_records` with fallback).
   - Updated `handleApplicationUpdate` in both Admin and Employer pages to perform deep merge of `profileSnapshot`.
   - Passed `existingProfileSnapshot` from `JobApplicationCard.jsx`.
-  - Added clear active indicator badge for "⭐ Starred only" in `ApplicationFilters.jsx` with an explicit reset button in the empty results state so admins never get stranded when unstarring.
+  - Added clear active indicator badge for "Γ¡É Starred only" in `ApplicationFilters.jsx` with an explicit reset button in the empty results state so admins never get stranded when unstarring.
 - Automated checks:
   - `node --test tests/*.test.mjs` passed 206/206 tests (added test for default newest sort placing starred candidates first).
   - `npm run lint` clean (0 errors, 0 warnings).
@@ -884,9 +884,9 @@
     - Skill filtering dynamically extracted from top candidate skills.
     - Earliest applied / early register sorting and 1-click early applicant isolation.
   - Built comprehensive, touch-friendly, mobile-first `ApplicationFilters.jsx` toolbar with min-h-11 targets.
-  - Implemented Admin Star ⭐ candidate highlighting with instant toggle, database persistence (`job_applications.is_starred`, `job_suitable_profiles.is_starred`, and `profile_snapshot` fallback), and admin recommendation note editor.
-  - Added visual highlight cards with gold border, star badges (`⭐ Admin Recommended` / `⭐ Referred Candidate`), and recommendation note banners visible to both admin and employer recruiters.
-  - Added 1-click `⭐ Recommended` filtering and qualification/passout year controls to employer candidate toolbar in `EmployerJobApplicationsPage.jsx` and `JobApplicationTable.jsx`.
+  - Implemented Admin Star Γ¡É candidate highlighting with instant toggle, database persistence (`job_applications.is_starred`, `job_suitable_profiles.is_starred`, and `profile_snapshot` fallback), and admin recommendation note editor.
+  - Added visual highlight cards with gold border, star badges (`Γ¡É Admin Recommended` / `Γ¡É Referred Candidate`), and recommendation note banners visible to both admin and employer recruiters.
+  - Added 1-click `Γ¡É Recommended` filtering and qualification/passout year controls to employer candidate toolbar in `EmployerJobApplicationsPage.jsx` and `JobApplicationTable.jsx`.
   - Added `isStarred` column to Excel exports in `src/lib/applicationExport.js`.
 - Automated checks:
   - `node --test tests/*.test.mjs` passed 204/204 tests.
@@ -905,7 +905,7 @@
   - Created `mapQuickApplicationToCandidate` and `mergeQuickApplications` in `src/lib/quickCandidateProfile.js` to normalize quick job form answers into canonical candidate records with auto-extracted skills (`two wheeler riding`, `driving license`, `telugu fluency`, `food delivery`), degree, and location.
   - Added `fetchAdminQuickCandidates()` in `src/services/adminStudents.js` and merged quick applicants alongside registered profiles in `AdminStudentsPage.jsx`.
   - Added `candidateSource` criteria (`all`, `registered`, `quick_apply`) to search engine with 1-click Talent Source switcher pills in `CandidateFinderFilters.jsx`.
-  - Displayed prominent `⚡ Quick Apply Lead` badge and applied job reference in candidate card and recruiter table views.
+  - Displayed prominent `ΓÜí Quick Apply Lead` badge and applied job reference in candidate card and recruiter table views.
   - Enabled seamless assignment of both registered students and guest quick applicants to employer jobs in `src/services/jobSuitableProfiles.js`.
 - Automated checks:
   - `node --test tests/*.test.mjs` passed 192/192 tests.
@@ -925,12 +925,12 @@
 - Solution delivered:
   - Added dedicated skills to canonical lists: `two wheeler riding`, `driving license`, `food delivery`, `parcel delivery`, `route navigation`, `cash collection`, `telecalling`, `inbound calling`, `outbound calling`, `voice process`, `telugu fluency`, `english communication`, `hindi speaking`.
   - Added campaign pre-fill query parameters: `/student/register?role=delivery` and `/student/register?role=telecaller` auto-fill sector, primary role, and skills.
-  - Added 1-click popular role pills in registration wizard Step 3 for instant role selection (`🛵 Delivery Boy / Executive`, `📞 Telecaller / BPO`, `👨‍🏫 Teacher`, `💻 Java Developer`, `🏢 Accountant`).
+  - Added 1-click popular role pills in registration wizard Step 3 for instant role selection (`≡ƒ¢╡ Delivery Boy / Executive`, `≡ƒô₧ Telecaller / BPO`, `≡ƒæ¿ΓÇì≡ƒÅ½ Teacher`, `≡ƒÆ╗ Java Developer`, `≡ƒÅó Accountant`).
   - Added dynamic **Delivery Partner Assets Card** (toggles Two-Wheeler and Driving License) and **Telecaller Languages & Calling Card** (toggles Telugu, English, Hindi fluency).
   - Implemented 1-click **Curated Role Talent Pools Bar** in Admin Candidate Finder with instant buttons for Delivery, Telecaller, Teachers, IT Freshers, and Accounts.
   - Enhanced candidate search engine with `candidateMatchesTalentPool` supporting sector, role variations, and skill keywords.
-  - Added visual badges in both card view and recruiter table view for `🛵 Bike`, `🪪 DL`, `🗣️ Telugu`, `🗣️ English`.
-  - Updated employer sharing formatted summary to output a dedicated `Vehicle & License: 🛵 Has Two-Wheeler / Bike | 🪪 Has Driving License` line.
+  - Added visual badges in both card view and recruiter table view for `≡ƒ¢╡ Bike`, `≡ƒ¬¬ DL`, `≡ƒùú∩╕Å Telugu`, `≡ƒùú∩╕Å English`.
+  - Updated employer sharing formatted summary to output a dedicated `Vehicle & License: ≡ƒ¢╡ Has Two-Wheeler / Bike | ≡ƒ¬¬ Has Driving License` line.
 - Automated checks:
   - `node --test tests/*.test.mjs` passed 189/189 tests.
   - Comprehensive unit tests added in `tests/admin-candidate-search.test.mjs` verifying talent pool matching across categories, roles, and skills, talent pool filtering, and vehicle/license output in employer sharing.
@@ -966,7 +966,7 @@
 - Findings from read-only linked database checks: initial snapshot had 1,579 registrations; 363 lacked target role/experience/joining details, 97 lacked skills/qualification, 1,079 lacked current city, and 1,081 lacked education status. The old admin duration filters used `0_1`, `1_3`, `3_5`, `5_plus`, while registration stored `0_6_months`, `6_12_months`, `1_2_years`, `2_4_years`, `4_plus_years`. Source and runtime checks also found single-skill/contiguous-string search limits and premature signup navigation before profile persistence.
 - Delivered: multi-skill ALL/ANY criteria; alternative qualification choices; partial and exact primary/secondary-role search; cross-field word search; conservative skill aliases; correct experience values; residence versus preference separation; availability/course/education/account filters; per-field missing-fact filters; recorded-fact match explanations; reviewed-job match/missing/failure views; visit-only shortlist with explicit hidden-selection counts; exact matching/shortlist Excel exports; 25/50/100 pagination; filter URL reload persistence; compact expandable candidate profiles. Demographics are excluded from targeting and sorting.
 - New registrations: current city and education status required, fresher/experienced and joining answers explicit, experienced duration not defaulted. Existing profile edits retain backward compatibility. A failed profile save after account creation keeps the form/input and supports retry without a second signup. Loading a later student page now fails explicitly instead of returning a partial candidate list; paging uses a stable created-at/user-id order.
-- Live data evidence: a subsequent read-only audit using the actual new search engine saw 1,583 registrations / 1,581 active accounts (the live dataset changed between snapshots). Results: React 188, React AND SQL 158, React OR SQL 570, React AND SQL with B.Tech OR B.E 134, desired role containing Developer 276, and 2–4-year experience 82. Core matching facts were missing on 1,085 profiles. No names/contact details/real user IDs or per-candidate results were saved in audit artifacts, and no production profile/account writes were performed.
+- Live data evidence: a subsequent read-only audit using the actual new search engine saw 1,583 registrations / 1,581 active accounts (the live dataset changed between snapshots). Results: React 188, React AND SQL 158, React OR SQL 570, React AND SQL with B.Tech OR B.E 134, desired role containing Developer 276, and 2ΓÇô4-year experience 82. Core matching facts were missing on 1,085 profiles. No names/contact details/real user IDs or per-candidate results were saved in audit artifacts, and no production profile/account writes were performed.
 - Automated checks: final `node --test tests/*.test.mjs` passed 170/170 tests; targeted search/pagination checks passed. Final `npm run lint`, `npx vite build`, and `git diff --check` passed; bundle size and stale Browserslist warnings are existing. New tests cover combined criteria, aliases without language conflation, missing values, actual experience buckets, demographics excluded from matching, URL compatibility, exact export populations, strict new-signup versus legacy validation, and pagination failures.
 - Browser environment: Browser plugin not available; regular Playwright using installed Chrome, localhost `http://127.0.0.1:5173`, isolated stateful auth/data/realtime fixtures. Desktop 1440x1000 and mobile 390x844. This is **mock-backed UI integration**, not a deployed authenticated E2E pass. Realtime is mocked to avoid external fake-session traffic; the deliberate profile-save 503 is expected and tested.
 - Browser interaction evidence: admin membership/route, nonblank title/content, no framework overlay; ALL/ANY multi-skills; B.Tech OR B.E; partial secondary role; current city; correct duration; visible match reasons; pagination; downloaded matching XLSX content; shortlist across hidden filter results and its XLSX; reviewed-job missing-information result; URL reload; desktop/mobile horizontal fit; explicit registration facts; profile-save failure plus successful retry with exactly one signup; newly saved candidate immediately discoverable by secondary role/skill/experience; independent new-browser shared-role response. No unexpected page/runtime console errors in the passing run.
@@ -982,7 +982,7 @@
 - Automated verification: `node --test tests/*.test.mjs` passed 158/158 tests; `npm run lint` passed; `npx vite build` passed with existing chunk-size/Browserslist warnings. The initial `npm run build` bundled successfully but its sitemap queries failed in the restricted network; the generated sitemap side effect was restored and excluded.
 - PostgreSQL verification: `node scripts/test-shared-student-roles.mjs node_modules/.cache/student-role-qa/node_modules/@electric-sql/pglite/dist/index.js` passed. This executes the new migration against isolated PostgreSQL fixtures and checks backfill, insert/update capture, independent anonymous/authenticated suggestion reads, deduplication, rare roles beyond the result limit, punctuation, rollback, published-job filtering, and direct catalog/profile access denial for anonymous users. It does not verify the deployed auth/signup journey.
 - Deployed database evidence (2026-10-23): catalog contains **729** role labels; missing backfill roles **0**; `capture_student_roles` trigger enabled; catalog RLS enabled; anonymous direct catalog SELECT denied; authenticated direct catalog INSERT denied; suggestion function executable by anonymous/authenticated roles. Read-only API smoke `node scripts/verify-shared-student-roles.mjs` passed: 200 role-only results at the cap, independent stateless anonymous search, case deduplication, and direct catalog HTTP access denied. No production test accounts or profile edits were used.
-- Mobile UI: **In progress**. Browser smoke at a 390x844 viewport override reached Account → Education → Career without submitting an account or agreeing to terms. Typing `React` displayed the `React Developer` suggestion; role input/dropdown fit horizontally (observed innerWidth 391, document scrollWidth 376). Screenshot: `docs/qa/2026-10-23/student-role-mobile.png`, captured before migration deployment using the preset/legacy fallback. Admin/profile mobile and desktop checks remain open.
+- Mobile UI: **In progress**. Browser smoke at a 390x844 viewport override reached Account ΓåÆ Education ΓåÆ Career without submitting an account or agreeing to terms. Typing `React` displayed the `React Developer` suggestion; role input/dropdown fit horizontally (observed innerWidth 391, document scrollWidth 376). Screenshot: `docs/qa/2026-10-23/student-role-mobile.png`, captured before migration deployment using the preset/legacy fallback. Admin/profile mobile and desktop checks remain open.
 - Failures/fixes/retests: the new export regression initially assumed the export helper returned an array and preserved requested column order; corrected the test to use its documented rows/columns result, then the full suite passed. Initial deployment approval block resolved by user approval; migration and deployed API checks passed. The CLI's preflight query returned results but exited with a PostHog telemetry shutdown timeout; the later deployment and verification succeeded. Full functional status is not marked Tested.
 - Remaining acceptance: complete separate-browser registration/profile persistence and verify authenticated admin role counts/filter/export on mobile and desktop. The backend migration and live RPC verification are complete. Do not repair unrelated migration history for this change.
 
@@ -992,8 +992,8 @@ This is the working source of truth for incremental QA and mobile UI improvement
 
 ## Status and completion rules
 
-- Functional status: Not tested → In progress → Tested, Failed or Blocked.
-- UI status: Not reviewed → In progress → Verified, Failed or Blocked.
+- Functional status: Not tested ΓåÆ In progress ΓåÆ Tested, Failed or Blocked.
+- UI status: Not reviewed ΓåÆ In progress ΓåÆ Verified, Failed or Blocked.
 - Mark Tested only after all listed scenarios and applicable negative cases pass through the browser and backend with recorded evidence. A unit test, build, source review or mocked response alone is insufficient.
 - Mark UI Verified only after mobile and desktop checks below pass. Keep functional and UI statuses independent.
 - Record date, tester, environment, commit, account role, steps, expected/actual result, screenshot/log path, defects and retest evidence in the execution log. Never record passwords, tokens or candidate personal data.
@@ -1012,7 +1012,7 @@ Each route variant has its own row, including redirects and category screens. Dy
 | S004 | `/admin/quick-jobs/new` | Create/edit quick job and dynamic fields; save; open public form and verify field changes | In progress | In progress | QA-2026-10-14-UI-Day10: mobile UI verified, full journey pending |
 | S005 | `/admin/quick-jobs/:jobId/edit` | Create/edit quick job and dynamic fields; save; open public form and verify field changes | In progress | In progress | QA-2026-10-14-UI-Day10: mobile UI verified, full journey pending |
 | S006 | `/admin/candidates` | Browse quick jobs and candidates; inspect responses and candidate actions; verify data isolation | In progress | In progress | QA-2026-10-14-UI-Day11: mobile UI verified, full journey pending |
-| S007 | `/` | Home search, categories, four job-source tabs (all, platform posts, official company careers, profile matches), counts, recommendations, blog links and calls to action | In progress | In progress | QA-2026-11-02-Home-Tab-Scroll-And-Mobile-Polish: tab changes preserve scroll; compact 320×740 four-column selector passed; authenticated profile matching and broader device/browser acceptance pending |
+| S007 | `/` | Home search, categories, four job-source tabs (all, platform posts, official company careers, profile matches), counts, recommendations, blog links and calls to action | In progress | In progress | QA-2026-11-02-Home-Tab-Scroll-And-Mobile-Polish: tab changes preserve scroll; compact 320├ù740 four-column selector passed; authenticated profile matching and broader device/browser acceptance pending |
 | S008 | `/admin/login` | Sign in for correct role; invalid credentials; enabled OAuth/phone modes; return URL; sign out and session expiry | In progress | In progress | QA-2026-10-14-UI-Day11: mobile UI verified, full journey pending |
 | S009 | `/oauth/consent` | Validate OAuth request/session; accept or reject consent; verify callback and error state | In progress | In progress | QA-2026-10-14-UI-Day7: mobile UI verified, full journey pending |
 | S010 | `/employer/login` | Sign in for correct role; invalid credentials; enabled OAuth/phone modes; return URL; sign out and session expiry | In progress | In progress | QA-2026-10-14-UI-Day7: mobile UI verified, full journey pending |
@@ -1036,8 +1036,8 @@ Each route variant has its own row, including redirects and category screens. Dy
 | S028 | `/student/apply/:jobId` | Authenticate; eligibility/profile checks; resume upload or reuse; submit once; verify application in student and recruiter views; instant post-apply Web Push opt-in prompt card in success modal | In progress | In progress | QA-2026-10-25: Post-apply Web Push opt-in prompt card integrated into success modal with instant browser permission request and subscription persistence |
 | S029 | `/admin` | Verify redirect destination, correct role guard, refresh and browser back | In progress | In progress | UI continuation 2026-10-14: Admin control sizing/focus baseline; stacked job/blog form actions; SQL toggle layout; labelled job filters; bounded import report and detail grids |
 | S030 | `/admin/new` | Create/edit job; required fields, eligibility and apply mode; save and reload; publication visibility and ownership | In progress | In progress | UI continuation 2026-10-14: Admin control sizing/focus baseline; stacked job/blog form actions; SQL toggle layout; labelled job filters; bounded import report and detail grids |
-| S031 | `/admin/jobs` | List scoped jobs; search/filter; open edit and applicants; copy applicants to another job as Suitable Profiles; available lifecycle actions and counts; verify role boundaries; bell icon alert on new employer job submissions; expired job indicator and quick extend/clear actions | In progress | In progress | QA-2026-11-30-Copy-Job-Applicants-To-Another-Job: Added 🌟 Copy Applicants action on job cards and inside JobApplicantsModal; unit/wiring tests and build passed; browser E2E and mobile UI pending |
-| S032 | `/admin/admin-jobs` | List scoped jobs; search/filter; open edit and applicants; copy applicants to another job as Suitable Profiles; available lifecycle actions and counts; verify role boundaries; expired job indicator and quick extend/clear actions | In progress | In progress | QA-2026-11-30-Copy-Job-Applicants-To-Another-Job: Added 🌟 Copy Applicants action on job cards and inside JobApplicantsModal; unit/wiring tests and build passed; browser E2E and mobile UI pending |
+| S031 | `/admin/jobs` | List scoped jobs; search/filter; open edit and applicants; copy applicants to another job as Suitable Profiles; available lifecycle actions and counts; verify role boundaries; bell icon alert on new employer job submissions; expired job indicator and quick extend/clear actions | In progress | In progress | QA-2026-11-30-Copy-Job-Applicants-To-Another-Job: Added ≡ƒîƒ Copy Applicants action on job cards and inside JobApplicantsModal; unit/wiring tests and build passed; browser E2E and mobile UI pending |
+| S032 | `/admin/admin-jobs` | List scoped jobs; search/filter; open edit and applicants; copy applicants to another job as Suitable Profiles; available lifecycle actions and counts; verify role boundaries; expired job indicator and quick extend/clear actions | In progress | In progress | QA-2026-11-30-Copy-Job-Applicants-To-Another-Job: Added ≡ƒîƒ Copy Applicants action on job cards and inside JobApplicantsModal; unit/wiring tests and build passed; browser E2E and mobile UI pending |
 | S033 | `/admin/fetch` | Fetch each enabled source; start/collect runs; review, SEO optimize, deduplicate and publish; resume/retry failed run | In progress | In progress | UI continuation 2026-10-14: Admin control sizing/focus baseline; stacked job/blog form actions; SQL toggle layout; labelled job filters; bounded import report and detail grids |
 | S034 | `/admin/jobs/:jobId/edit` | Create/edit job; required fields, eligibility and apply mode; save and reload; publication visibility and ownership | In progress | In progress | UI continuation 2026-10-14: Admin control sizing/focus baseline; stacked job/blog form actions; SQL toggle layout; labelled job filters; bounded import report and detail grids |
 | S035 | `/admin/jobs/:jobId/applications` | Load candidates and Suitable Profiles tabs; filter by status and independent WhatsApp/VCF outreach (`Needs Outreach`, `Group Invite Sent`, `Shortlist Msg Sent`, `Interview Pass Sent`, `Custom Msg Sent`, `VCF Downloaded`); copy applicants to another job as Suitable Profiles; multi-select bulk WhatsApp queue & `.vcf` group contacts export (`BulkWhatsAppDialog`); update pipeline/status/notes; schedule/cancel interview; resume access; communication and export; verify student sees updates | In progress | In progress | QA-2026-12-03-Bulk-WhatsApp-Queue-And-VCard-Group-Contacts: Added separate WhatsApp/VCF outreach badges & filters preserving hiring status, clickable Status/Outreach chips, multi-select checkboxes, Pick top 20, Rapid WhatsApp Queue, and `.vcf` group contact export; 31/31 unit tests, targeted ESLint, and Vite build (4.34s) passed; authenticated browser E2E & mobile UI pending |
@@ -1049,7 +1049,7 @@ Each route variant has its own row, including redirects and category screens. Dy
 | S041 | `/admin/employers` | Search/manage employers; create account and edit profile; link company; verify employer access; bell icon alert on new registrations | In progress | In progress | QA-2026-10-16: Admin bell icon notification and unread badge on new employer registrations verified in AdminShell; links directly to employer management |
 | S042 | `/admin/companies` | Manage companies and career URLs; fetch/review career jobs; approve and verify public directory | In progress | In progress | Resilient career fetch verified across all 122 published companies: 0 404 errors, 0 runtime 502 exceptions; canonical rewrites implemented for all companies (Infosys, Amazon, Conduent, TCS, Pfizer, Miracle, Fluentgrid, Dr. Reddy's, Deccan Fine Chemicals, HomeLane, cult.fit, etc.); empty-scrape/bot-shield graceful fallback implemented with direct portal links; public.companies synchronized via linked SQL; 31/31 tests pass in tests/company-career-fetch.test.mjs; Edge Function deployed |
 | S043 | `/admin/bills` | Edit customer/services/quantity/prices; verify totals; preview, print and reset | In progress | In progress | UI continuation 2026-10-14: Management filter labels, moderation text wrapping, employer links, notification table scrolling, bill preview spacing and accessible student export/share dialogs |
-| S044 | `/admin/students` | Combine ALL/ANY skills, alternative qualifications, desired role and recruiting facts; 1-click curated Role Talent Pools; placement payment tracking (Admin-only 💎 Placed & Paid label, auto-date, amount ₹, placed company, reference notes, and payment filter); robust typo tolerance; role synonym matching; visual badges; candidate roster Excel export with Placement & Payment columns; recruiter table view; 1-click actions | In progress | In progress | QA-2026-11-03-Admin-Placement-Payment-Tracking: Admin-only 💎 Placed & Paid badge, payment recording dialog, auto-picked payment date, revenue metric, paymentStatus filter, Excel columns, and DB security trigger verified; 53 tests passing |
+| S044 | `/admin/students` | Combine ALL/ANY skills, alternative qualifications, desired role and recruiting facts; 1-click curated Role Talent Pools; placement payment tracking (Admin-only ≡ƒÆÄ Placed & Paid label, auto-date, amount Γé╣, placed company, reference notes, and payment filter); robust typo tolerance; role synonym matching; visual badges; candidate roster Excel export with Placement & Payment columns; recruiter table view; 1-click actions | In progress | In progress | QA-2026-11-03-Admin-Placement-Payment-Tracking: Admin-only ≡ƒÆÄ Placed & Paid badge, payment recording dialog, auto-picked payment date, revenue metric, paymentStatus filter, Excel columns, and DB security trigger verified; 53 tests passing |
 | S045 | `/admin/notifications` | Inspect push statistics, dispatches, clicks, subscribers and alerts; filters; controlled test-push flow | In progress | In progress | UI continuation 2026-10-14: Management filter labels, moderation text wrapping, employer links, notification table scrolling, bill preview spacing and accessible student export/share dialogs |
 | S046 | `/blog` | Browse published articles; open article; list empty/error states | In progress | In progress | UI continuation 2026-10-14: Public content spacing and long-text wrapping; accessible Q&A modal; company actions and result wording |
 | S047 | `/blog/:slug` | Load article; markdown, metadata and links; missing/unpublished slug | In progress | In progress | UI continuation 2026-10-14: Public content spacing and long-text wrapping; accessible Q&A modal; company actions and result wording |
@@ -1094,17 +1094,17 @@ Check direct navigation, refresh, destination and browser back for every alias. 
 
 | Alias | Destination | Status | Evidence |
 |---|---|---|---|
-| `/jobs-in-vizag` | `/jobs` | Not tested | — |
-| `/it-jobs-in-vizag` | `/jobs/it` | Not tested | — |
-| `/fresher-jobs-in-vizag` | `/jobs/fresher` | Not tested | — |
-| `/part-time-jobs-vizag` | `/jobs/part-time` | Not tested | — |
-| `/ig` | `/apply` | Not tested | — |
-| `/jobs/latest` | `/apply` | Not tested | — |
-| `/civil-jobs-in-vizag` | `/jobs/civil` | Not tested | — |
-| `/mechanical-jobs-in-vizag` | `/jobs/mechanical` | Not tested | — |
-| `/electrical-jobs-in-vizag` | `/jobs/electrical` | Not tested | — |
-| `/ece-jobs-in-vizag` | `/jobs/ece` | Not tested | — |
-| `/engineering-jobs-in-vizag` | `/jobs/engineering` | Not tested | — |
+| `/jobs-in-vizag` | `/jobs` | Not tested | ΓÇö |
+| `/it-jobs-in-vizag` | `/jobs/it` | Not tested | ΓÇö |
+| `/fresher-jobs-in-vizag` | `/jobs/fresher` | Not tested | ΓÇö |
+| `/part-time-jobs-vizag` | `/jobs/part-time` | Not tested | ΓÇö |
+| `/ig` | `/apply` | Not tested | ΓÇö |
+| `/jobs/latest` | `/apply` | Not tested | ΓÇö |
+| `/civil-jobs-in-vizag` | `/jobs/civil` | Not tested | ΓÇö |
+| `/mechanical-jobs-in-vizag` | `/jobs/mechanical` | Not tested | ΓÇö |
+| `/electrical-jobs-in-vizag` | `/jobs/electrical` | Not tested | ΓÇö |
+| `/ece-jobs-in-vizag` | `/jobs/ece` | Not tested | ΓÇö |
+| `/engineering-jobs-in-vizag` | `/jobs/engineering` | Not tested | ΓÇö |
 
 ## Shared UI and cross-screen functionality
 
@@ -1112,24 +1112,24 @@ Each item below needs independent verification and regression checks on the scre
 
 | ID | Surface / functionality | E2E acceptance scenarios | Functional | Mobile UI | Evidence |
 |---|---|---|---|---|---|
-| U01 | Header, navbar, footer and role shells | Menu open/close, active link, role links, logout, keyboard focus and navigation | Not tested | Not reviewed | — |
-| U02 | Mobile bottom navigation | Active tab, saved/applied counts, safe-area spacing and no covered page actions | Not tested | Not reviewed | — |
+| U01 | Header, navbar, footer and role shells | Menu open/close, active link, role links, logout, keyboard focus and navigation | Not tested | Not reviewed | ΓÇö |
+| U02 | Mobile bottom navigation | Active tab, saved/applied counts, safe-area spacing and no covered page actions | Not tested | Not reviewed | ΓÇö |
 | U03 | Search, filters, source tabs, category links and pagination | Combine/reset filters; correct matching and counts; page boundaries; browser back; compact mobile pagination and removable long search chips | In progress | In progress | QA-2026-10-14-UI |
-| U04 | Job cards and recommendations | Long titles, salary/location/source labels, freshness, eligibility, counts, save and details | Not tested | Not reviewed | — |
-| U05 | Job details and apply gates | Anonymous/student/staff/employer access; internal/external apply; preserve destination after login | Not tested | Not reviewed | — |
-| U06 | Apply dialogs and communication prompts | External apply, channel prompt, success modal, WhatsApp/phone links; cancel/continue and no duplicate records | Not tested | Not reviewed | — |
-| U07 | Notification bell | Unread counts; questions, feedback and replies; open/read/dismiss/clear; persisted state; role isolation | Not tested | Not reviewed | — |
-| U08 | Push alerts and PWA | Permission allow/deny; subscribe/unsubscribe; controlled job alert; click target/tracking; install, offline and update recovery | Not tested | Not reviewed | — |
-| U09 | Cookie consent, analytics and ads | Accept/reject/customize persisted preference; verify integrations obey consent; no layout overlap | Not tested | Not reviewed | — |
-| U10 | Feedback floating button and chatbot | Open/close; validate input; response/error/retry; narrow-screen keyboard and stacking | Not tested | Not reviewed | — |
-| U11 | Question sections and community previews | Submit, AI answer/failure, moderation, helpful votes and reply notification | Not tested | Not reviewed | — |
-| U12 | Resume upload, download and sharing | Supported/invalid/oversize files; upload/reuse; signed URL expiry and ownership; share/revoke behavior where supported | Not tested | Not reviewed | — |
+| U04 | Job cards and recommendations | Long titles, salary/location/source labels, freshness, eligibility, counts, save and details | Not tested | Not reviewed | ΓÇö |
+| U05 | Job details and apply gates | Anonymous/student/staff/employer access; internal/external apply; preserve destination after login | Not tested | Not reviewed | ΓÇö |
+| U06 | Apply dialogs and communication prompts | External apply, channel prompt, success modal, WhatsApp/phone links; cancel/continue and no duplicate records | Not tested | Not reviewed | ΓÇö |
+| U07 | Notification bell | Unread counts; questions, feedback and replies; open/read/dismiss/clear; persisted state; role isolation | Not tested | Not reviewed | ΓÇö |
+| U08 | Push alerts and PWA | Permission allow/deny; subscribe/unsubscribe; controlled job alert; click target/tracking; install, offline and update recovery | Not tested | Not reviewed | ΓÇö |
+| U09 | Cookie consent, analytics and ads | Accept/reject/customize persisted preference; verify integrations obey consent; no layout overlap | Not tested | Not reviewed | ΓÇö |
+| U10 | Feedback floating button and chatbot | Open/close; validate input; response/error/retry; narrow-screen keyboard and stacking | Not tested | Not reviewed | ΓÇö |
+| U11 | Question sections and community previews | Submit, AI answer/failure, moderation, helpful votes and reply notification | Not tested | Not reviewed | ΓÇö |
+| U12 | Resume upload, download and sharing | Supported/invalid/oversize files; upload/reuse; signed URL expiry and ownership; share/revoke behavior where supported | Not tested | Not reviewed | ΓÇö |
 | U13 | Applicant cards/tables, filters and export dialogs | Filter and select candidates; export correct rows/columns; notes, stages and interview updates persist | In progress | In progress | QA-2026-10-14-Applicants; includes shared admin export modal |
-| U14 | Student export/share and company-link dialogs | Selection and preview; confirm/cancel; valid links; restricted data visibility | Not tested | Not reviewed | — |
-| U15 | Job forms and external review/approval dialogs | Validation; requirements; raw text/SQL import; SEO preview; duplicate prevention; publish result | Not tested | Not reviewed | — |
-| U16 | Blog and YouTube generation panels | Start generation; progress/error/retry; review content; controlled publish/upload confirmation | Not tested | Not reviewed | — |
-| U17 | Toasts, loading, error boundary and scroll restoration | Readable feedback; retry; no blank screen; navigate/refresh/back restores expected position | Not tested | Not reviewed | — |
-| U18 | SEO, deep links and legacy redirects | Canonical/metadata/schema/sitemap; direct refresh; all legacy mappings; invalid route behavior | Not tested | Not reviewed | — |
+| U14 | Student export/share and company-link dialogs | Selection and preview; confirm/cancel; valid links; restricted data visibility | Not tested | Not reviewed | ΓÇö |
+| U15 | Job forms and external review/approval dialogs | Validation; requirements; raw text/SQL import; SEO preview; duplicate prevention; publish result | Not tested | Not reviewed | ΓÇö |
+| U16 | Blog and YouTube generation panels | Start generation; progress/error/retry; review content; controlled publish/upload confirmation | Not tested | Not reviewed | ΓÇö |
+| U17 | Toasts, loading, error boundary and scroll restoration | Readable feedback; retry; no blank screen; navigate/refresh/back restores expected position | Not tested | Not reviewed | ΓÇö |
+| U18 | SEO, deep links and legacy redirects | Canonical/metadata/schema/sitemap; direct refresh; all legacy mappings; invalid route behavior | Not tested | Not reviewed | ΓÇö |
 
 ## Service functionality inventory
 
@@ -1137,173 +1137,173 @@ Exported service operations are listed individually for traceability. For each o
 
 | ID | Source | Operation | E2E status | Linked screen / evidence |
 |---|---|---|---|---|
-| F001 | src/services/adminBlogs.js | createSuggestedBlogSlug | Not tested | — |
-| F002 | src/services/adminBlogs.js | getEmptyBlogForm | Not tested | — |
-| F003 | src/services/adminBlogs.js | serializeBlogForm | Not tested | — |
-| F004 | src/services/adminBlogs.js | deserializeBlogForForm | Not tested | — |
-| F005 | src/services/adminBlogs.js | fetchAdminPosts | Not tested | — |
-| F006 | src/services/adminBlogs.js | fetchAdminPostById | Not tested | — |
-| F007 | src/services/adminBlogs.js | createAdminPost | Not tested | — |
-| F008 | src/services/adminBlogs.js | updateAdminPost | Not tested | — |
-| F009 | src/services/adminBlogs.js | updateAdminPostStatus | Not tested | — |
-| F010 | src/services/adminCompanies.js | fetchAdminCompanies | Not tested | — |
-| F011 | src/services/adminCompanies.js | saveCompanyDetails | Not tested | — |
-| F012 | src/services/adminCompanies.js | toggleCompanyDirectoryApproval | Not tested | — |
-| F013 | src/services/adminCompanies.js | mapCategoryToSector | Not tested | — |
-| F014 | src/services/adminCompanies.js | clearPublicCompaniesCache | Not tested | — |
-| F015 | src/services/adminCompanies.js | fetchPublicDirectoryCompanies | Not tested | — |
-| F016 | src/services/adminCompanies.js | detectCareerPortalFromWebsite | Not tested | — |
-| F017 | src/services/adminEmployers.js | fetchAdminEmployerProfiles | Not tested | — |
-| F018 | src/services/adminEmployers.js | setEmployerActiveStatus | Not tested | — |
-| F019 | src/services/adminEmployers.js | createAdminEmployerAccount | Not tested | — |
-| F020 | src/services/adminJobs.js | splitSqlValuesTuples | Not tested | — |
-| F021 | src/services/adminJobs.js | parseSqlInsertToRecords | Not tested | — |
-| F022 | src/services/adminJobs.js | parseSqlInsertToRecord | Not tested | — |
-| F023 | src/services/adminJobs.js | formatJobsToSqlInsert | Not tested | — |
-| F024 | src/services/adminJobs.js | createSuggestedSlug | Not tested | — |
-| F025 | src/services/adminJobs.js | sanitizeExternalJobForInsert | Not tested | — |
-| F026 | src/services/adminJobs.js | getEmptyJobForm | Not tested | — |
-| F027 | src/services/adminJobs.js | serializeJobForm | Not tested | — |
-| F028 | src/services/adminJobs.js | deserializeJobForForm | Not tested | — |
-| F029 | src/services/adminJobs.js | isJobSlugTaken | Not tested | — |
-| F030 | src/services/adminJobs.js | isExternalFetchSourceName | Not tested | — |
-| F031 | src/services/adminJobs.js | fetchAdminJobs | Not tested | — |
-| F032 | src/services/adminJobs.js | fetchCandidateMatchingJobs | Not tested | — |
-| F033 | src/services/adminJobs.js | fetchAdminCreatedJobs | Not tested | — |
-| F034 | src/services/adminJobs.js | fetchAdminPlatformJobs | Not tested | — |
-| F035 | src/services/adminJobs.js | fetchEmployerSubmittedJobs | Not tested | — |
-| F036 | src/services/adminJobs.js | getAdminJobsListPath | Not tested | — |
-| F037 | src/services/adminJobs.js | assignJobsToEmployer | Not tested | — |
-| F038 | src/services/adminJobs.js | moveJobsToAdmin | Not tested | — |
-| F039 | src/services/adminJobs.js | fetchAdminJobById | Not tested | — |
-| F040 | src/services/adminJobs.js | createAdminJob | Not tested | — |
-| F041 | src/services/adminJobs.js | createAdminJobs | Not tested | — |
-| F042 | src/services/adminJobs.js | createAdminJobsFromSql | Not tested | — |
-| F043 | src/services/adminJobs.js | createAdminJobFromSql | Not tested | — |
-| F044 | src/services/adminJobs.js | updateAdminJob | Not tested | — |
-| F045 | src/services/adminJobs.js | updateAdminJobStatus | Not tested | — |
-| F046 | src/services/adminJobs.js | approveAdminJob | Not tested | — |
-| F047 | src/services/adminJobs.js | rejectAdminJob | Not tested | — |
-| F048 | src/services/adminJobs.js | toggleAdminJobFeatured | Not tested | — |
-| F049 | src/services/adminJobs.js | toggleAdminJobInstagram | Not tested | — |
-| F050 | src/services/adminJobs.js | updateAdminJobGroupLink | Not tested | — |
-| F051 | src/services/adminNotificationAnalytics.js | parseUserAgentDetails | Not tested | — |
-| F052 | src/services/adminNotificationAnalytics.js | fetchNotificationAnalyticsData | Not tested | — |
-| F053 | src/services/adminNotificationAnalytics.js | sendTestPushNotification | Not tested | — |
-| F054 | src/services/adminStudents.js | fetchAdminStudentProfiles | Not tested | — |
-| F055 | src/services/adminStudents.js | setStudentActiveStatus | Not tested | — |
-| F056 | src/services/blogs.js | fetchPublishedPosts | Not tested | — |
-| F057 | src/services/blogs.js | fetchPublishedPostBySlug | Not tested | — |
-| F058 | src/services/blogs.js | clearBlogCache | Not tested | — |
-| F059 | src/services/dailyBlogGenerate.js | getGenerateDailyBlogUrl | Not tested | — |
-| F060 | src/services/dailyBlogGenerate.js | generateDailyBlogArticle | Not tested | — |
-| F061 | src/services/employerJobs.js | getEmptyEmployerJobForm | Not tested | — |
-| F062 | src/services/employerJobs.js | serializeEmployerJobForm | Not tested | — |
-| F063 | src/services/employerJobs.js | fetchEmployerProfile | Not tested | — |
-| F064 | src/services/employerJobs.js | upsertEmployerProfile | Not tested | — |
-| F065 | src/services/employerJobs.js | fetchMyJobs | Not tested | — |
-| F066 | src/services/employerJobs.js | fetchMyJobById | Not tested | — |
-| F067 | src/services/employerJobs.js | createEmployerJob | Not tested | — |
-| F068 | src/services/employerJobs.js | updateEmployerJob | Not tested | — |
-| F069 | src/services/externalJobFetch.js | getFetchExternalJobsUrl | Not tested | — |
-| F070 | src/services/externalJobFetch.js | fetchExternalJobs | Not tested | — |
-| F071 | src/services/externalJobFetch.js | fetchExternalJobsBySource | Not tested | — |
-| F072 | src/services/externalJobFetch.js | startNaukriApifyFetch | Not tested | — |
-| F073 | src/services/externalJobFetch.js | collectNaukriApifyFetch | Not tested | — |
-| F074 | src/services/externalJobFetch.js | seoOptimizeExternalJob | Not tested | — |
-| F075 | src/services/externalJobFetch.js | fetchSeoGeminiKeys | Not tested | — |
-| F076 | src/services/externalJobFetch.js | fetchCompanyCareerJobs | Not tested | — |
-| F077 | src/services/externalJobFetch.js | parseRawJobTextWithGemini | Not tested | — |
-| F078 | src/services/jobApplications.js | fetchMyApplicationForJob | Not tested | — |
-| F079 | src/services/jobApplications.js | fetchMyApplications | Not tested | — |
-| F080 | src/services/jobApplications.js | fetchJobApplications | Not tested | — |
-| F081 | src/services/jobApplications.js | fetchJobCandidates | Not tested | — |
-| F082 | src/services/jobApplications.js | fetchJobApplicationCounts | Not tested | — |
-| F083 | src/services/jobApplications.js | fetchJobApplicationStats | Not tested | — |
-| F084 | src/services/jobApplications.js | submitJobApplication | Not tested | — |
-| F085 | src/services/jobApplications.js | updateCandidatePipelineStage | Not tested | — |
-| F086 | src/services/jobApplications.js | updateApplicationStatus | Not tested | — |
-| F087 | src/services/jobApplications.js | updateApplicationRecruiterNotes | Not tested | — |
-| F088 | src/services/jobApplications.js | scheduleApplicationInterview | Not tested | — |
-| F089 | src/services/jobApplications.js | cancelApplicationInterview | Not tested | — |
-| F090 | src/services/jobApplications.js | getApplicationResumeUrl | Not tested | — |
-| F091 | src/services/jobApplications.js | formatApplicationTime | Not tested | — |
-| F092 | src/services/jobApplyClicks.js | recordExternalApplyClick | Not tested | — |
-| F093 | src/services/jobApplyClicks.js | recordAndOpenExternalApply | Not tested | — |
-| F094 | src/services/jobApplyClicks.js | fetchStudentProfileRowsByUserIds | Not tested | — |
-| F095 | src/services/jobApplyClicks.js | fetchJobApplyClicks | Not tested | — |
-| F096 | src/services/jobQuestions.js | validateQuestionInput | Not tested | — |
-| F097 | src/services/jobQuestions.js | getAnswerJobQuestionUrl | Not tested | — |
-| F098 | src/services/jobQuestions.js | insertPendingJobQuestion | Not tested | — |
-| F099 | src/services/jobQuestions.js | requestJobAiAnswer | Not tested | — |
-| F100 | src/services/jobQuestions.js | submitJobQuestion | Not tested | — |
-| F101 | src/services/jobQuestions.js | getVotedQuestions | Not tested | — |
-| F102 | src/services/jobQuestions.js | hasUserVotedHelpful | Not tested | — |
-| F103 | src/services/jobQuestions.js | voteQuestionHelpful | Not tested | — |
-| F104 | src/services/jobQuestions.js | fetchRecentCommunityQuestions | Not tested | — |
-| F105 | src/services/jobQuestions.js | fetchAllCommunityQuestions | Not tested | — |
-| F106 | src/services/jobQuestions.js | fetchAdminAllJobQuestions | Not tested | — |
-| F107 | src/services/jobQuestions.js | fetchPublishedJobQuestions | Not tested | — |
-| F108 | src/services/jobQuestions.js | fetchModeratorJobQuestions | Not tested | — |
-| F109 | src/services/jobQuestions.js | saveJobQuestionAnswer | Not tested | — |
-| F110 | src/services/jobQuestions.js | publishJobQuestion | Not tested | — |
-| F111 | src/services/jobQuestions.js | deleteJobQuestion | Not tested | — |
-| F112 | src/services/jobQuestions.js | ignoreJobQuestion | Not tested | — |
-| F113 | src/services/jobQuestions.js | fetchQuestionNotifications | Not tested | — |
-| F114 | src/services/jobQuestions.js | fetchUnreadQuestionNotificationCount | Not tested | — |
-| F115 | src/services/jobQuestions.js | markQuestionNotificationRead | Not tested | — |
-| F116 | src/services/jobQuestions.js | dismissQuestionNotification | Not tested | — |
-| F117 | src/services/jobQuestions.js | dismissAllQuestionNotifications | Not tested | — |
-| F118 | src/services/jobQuestions.js | formatQuestionAsker | Not tested | — |
-| F119 | src/services/jobQuestions.js | formatQuestionTime | Not tested | — |
-| F120 | src/services/jobRoles.js | fetchLiveJobRoles | Not tested | — |
-| F121 | src/services/jobs.js | fetchJobs | Not tested | — |
-| F122 | src/services/jobs.js | fetchJobById | Not tested | — |
-| F123 | src/services/jobs.js | fetchInstagramJobs | Not tested | — |
-| F124 | src/services/jobs.js | getAllJobs | Not tested | — |
-| F125 | src/services/jobs.js | getFresherJobs | Not tested | — |
-| F126 | src/services/jobs.js | getJobsByCategory | Not tested | — |
-| F127 | src/services/jobs.js | getJobsByType | Not tested | — |
-| F128 | src/services/jobs.js | searchJobs | Not tested | — |
-| F129 | src/services/jobs.js | clearJobsCache | Not tested | — |
-| F130 | src/services/quickJobs.js | getQuickJob | Not tested | — |
-| F131 | src/services/quickJobs.js | saveQuickJob | Not tested | — |
-| F132 | src/services/quickJobs.js | storeReceipt | Not tested | — |
-| F133 | src/services/quickJobs.js | claimQuickApplications | Not tested | — |
-| F134 | src/services/replyNotifications.js | fetchReplyNotifications | Not tested | — |
-| F135 | src/services/replyNotifications.js | fetchUnreadReplyNotificationCount | Not tested | — |
-| F136 | src/services/replyNotifications.js | markReplyNotificationRead | Not tested | — |
-| F137 | src/services/replyNotifications.js | dismissReplyNotification | Not tested | — |
-| F138 | src/services/replyNotifications.js | dismissAllReplyNotifications | Not tested | — |
-| F139 | src/services/replyNotifications.js | formatReplyNotificationTime | Not tested | — |
-| F140 | src/services/replyNotifications.js | replyNotificationKindLabel | Not tested | — |
-| F141 | src/services/siteChat.js | getSiteChatUrl | Not tested | — |
-| F142 | src/services/siteChat.js | fetchSiteChatMeta | Not tested | — |
-| F143 | src/services/siteChat.js | sendSiteChatMessage | Not tested | — |
-| F144 | src/services/siteFeedback.js | validateSiteFeedbackInput | Not tested | — |
-| F145 | src/services/siteFeedback.js | submitSiteFeedback | Not tested | — |
-| F146 | src/services/siteFeedback.js | fetchPublishedSiteFeedback | Not tested | — |
-| F147 | src/services/siteFeedback.js | fetchAdminSiteFeedback | Not tested | — |
-| F148 | src/services/siteFeedback.js | publishSiteFeedback | Not tested | — |
-| F149 | src/services/siteFeedback.js | ignoreSiteFeedback | Not tested | — |
-| F150 | src/services/siteFeedback.js | deleteSiteFeedback | Not tested | — |
-| F151 | src/services/siteFeedback.js | formatFeedbackAuthor | Not tested | — |
-| F152 | src/services/siteFeedback.js | formatFeedbackTime | Not tested | — |
-| F153 | src/services/siteFeedback.js | fetchFeedbackNotifications | Not tested | — |
-| F154 | src/services/siteFeedback.js | fetchUnreadFeedbackNotificationCount | Not tested | — |
-| F155 | src/services/siteFeedback.js | markFeedbackNotificationRead | Not tested | — |
-| F156 | src/services/siteFeedback.js | dismissFeedbackNotification | Not tested | — |
-| F157 | src/services/siteFeedback.js | dismissAllFeedbackNotifications | Not tested | — |
-| F158 | src/services/studentConsent.js | recordStudentRegistrationConsents | Not tested | — |
-| F159 | src/services/studentJobs.js | fetchStudentProfile | Not tested | — |
-| F160 | src/services/studentJobs.js | upsertStudentProfile | Not tested | — |
-| F161 | src/services/studentResume.js | uploadStudentResume | Not tested | — |
-| F162 | src/services/studentResume.js | createResumeSignedUrl | Not tested | — |
-| F163 | src/services/studentResume.js | saveResumePathOnProfile | Not tested | — |
-| F164 | src/services/webPushSubscriptions.js | saveWebPushSubscription | Not tested | — |
-| F165 | src/services/webPushSubscriptions.js | deleteWebPushSubscription | Not tested | — |
-| F166 | src/services/youtubeShortTrigger.js | getTriggerYouTubeShortUrl | Not tested | — |
-| F167 | src/services/youtubeShortTrigger.js | triggerYouTubeShortUpload | Not tested | — |
+| F001 | src/services/adminBlogs.js | createSuggestedBlogSlug | Not tested | ΓÇö |
+| F002 | src/services/adminBlogs.js | getEmptyBlogForm | Not tested | ΓÇö |
+| F003 | src/services/adminBlogs.js | serializeBlogForm | Not tested | ΓÇö |
+| F004 | src/services/adminBlogs.js | deserializeBlogForForm | Not tested | ΓÇö |
+| F005 | src/services/adminBlogs.js | fetchAdminPosts | Not tested | ΓÇö |
+| F006 | src/services/adminBlogs.js | fetchAdminPostById | Not tested | ΓÇö |
+| F007 | src/services/adminBlogs.js | createAdminPost | Not tested | ΓÇö |
+| F008 | src/services/adminBlogs.js | updateAdminPost | Not tested | ΓÇö |
+| F009 | src/services/adminBlogs.js | updateAdminPostStatus | Not tested | ΓÇö |
+| F010 | src/services/adminCompanies.js | fetchAdminCompanies | Not tested | ΓÇö |
+| F011 | src/services/adminCompanies.js | saveCompanyDetails | Not tested | ΓÇö |
+| F012 | src/services/adminCompanies.js | toggleCompanyDirectoryApproval | Not tested | ΓÇö |
+| F013 | src/services/adminCompanies.js | mapCategoryToSector | Not tested | ΓÇö |
+| F014 | src/services/adminCompanies.js | clearPublicCompaniesCache | Not tested | ΓÇö |
+| F015 | src/services/adminCompanies.js | fetchPublicDirectoryCompanies | Not tested | ΓÇö |
+| F016 | src/services/adminCompanies.js | detectCareerPortalFromWebsite | Not tested | ΓÇö |
+| F017 | src/services/adminEmployers.js | fetchAdminEmployerProfiles | Not tested | ΓÇö |
+| F018 | src/services/adminEmployers.js | setEmployerActiveStatus | Not tested | ΓÇö |
+| F019 | src/services/adminEmployers.js | createAdminEmployerAccount | Not tested | ΓÇö |
+| F020 | src/services/adminJobs.js | splitSqlValuesTuples | Not tested | ΓÇö |
+| F021 | src/services/adminJobs.js | parseSqlInsertToRecords | Not tested | ΓÇö |
+| F022 | src/services/adminJobs.js | parseSqlInsertToRecord | Not tested | ΓÇö |
+| F023 | src/services/adminJobs.js | formatJobsToSqlInsert | Not tested | ΓÇö |
+| F024 | src/services/adminJobs.js | createSuggestedSlug | Not tested | ΓÇö |
+| F025 | src/services/adminJobs.js | sanitizeExternalJobForInsert | Not tested | ΓÇö |
+| F026 | src/services/adminJobs.js | getEmptyJobForm | Not tested | ΓÇö |
+| F027 | src/services/adminJobs.js | serializeJobForm | Not tested | ΓÇö |
+| F028 | src/services/adminJobs.js | deserializeJobForForm | Not tested | ΓÇö |
+| F029 | src/services/adminJobs.js | isJobSlugTaken | Not tested | ΓÇö |
+| F030 | src/services/adminJobs.js | isExternalFetchSourceName | Not tested | ΓÇö |
+| F031 | src/services/adminJobs.js | fetchAdminJobs | Not tested | ΓÇö |
+| F032 | src/services/adminJobs.js | fetchCandidateMatchingJobs | Not tested | ΓÇö |
+| F033 | src/services/adminJobs.js | fetchAdminCreatedJobs | Not tested | ΓÇö |
+| F034 | src/services/adminJobs.js | fetchAdminPlatformJobs | Not tested | ΓÇö |
+| F035 | src/services/adminJobs.js | fetchEmployerSubmittedJobs | Not tested | ΓÇö |
+| F036 | src/services/adminJobs.js | getAdminJobsListPath | Not tested | ΓÇö |
+| F037 | src/services/adminJobs.js | assignJobsToEmployer | Not tested | ΓÇö |
+| F038 | src/services/adminJobs.js | moveJobsToAdmin | Not tested | ΓÇö |
+| F039 | src/services/adminJobs.js | fetchAdminJobById | Not tested | ΓÇö |
+| F040 | src/services/adminJobs.js | createAdminJob | Not tested | ΓÇö |
+| F041 | src/services/adminJobs.js | createAdminJobs | Not tested | ΓÇö |
+| F042 | src/services/adminJobs.js | createAdminJobsFromSql | Not tested | ΓÇö |
+| F043 | src/services/adminJobs.js | createAdminJobFromSql | Not tested | ΓÇö |
+| F044 | src/services/adminJobs.js | updateAdminJob | Not tested | ΓÇö |
+| F045 | src/services/adminJobs.js | updateAdminJobStatus | Not tested | ΓÇö |
+| F046 | src/services/adminJobs.js | approveAdminJob | Not tested | ΓÇö |
+| F047 | src/services/adminJobs.js | rejectAdminJob | Not tested | ΓÇö |
+| F048 | src/services/adminJobs.js | toggleAdminJobFeatured | Not tested | ΓÇö |
+| F049 | src/services/adminJobs.js | toggleAdminJobInstagram | Not tested | ΓÇö |
+| F050 | src/services/adminJobs.js | updateAdminJobGroupLink | Not tested | ΓÇö |
+| F051 | src/services/adminNotificationAnalytics.js | parseUserAgentDetails | Not tested | ΓÇö |
+| F052 | src/services/adminNotificationAnalytics.js | fetchNotificationAnalyticsData | Not tested | ΓÇö |
+| F053 | src/services/adminNotificationAnalytics.js | sendTestPushNotification | Not tested | ΓÇö |
+| F054 | src/services/adminStudents.js | fetchAdminStudentProfiles | Not tested | ΓÇö |
+| F055 | src/services/adminStudents.js | setStudentActiveStatus | Not tested | ΓÇö |
+| F056 | src/services/blogs.js | fetchPublishedPosts | Not tested | ΓÇö |
+| F057 | src/services/blogs.js | fetchPublishedPostBySlug | Not tested | ΓÇö |
+| F058 | src/services/blogs.js | clearBlogCache | Not tested | ΓÇö |
+| F059 | src/services/dailyBlogGenerate.js | getGenerateDailyBlogUrl | Not tested | ΓÇö |
+| F060 | src/services/dailyBlogGenerate.js | generateDailyBlogArticle | Not tested | ΓÇö |
+| F061 | src/services/employerJobs.js | getEmptyEmployerJobForm | Not tested | ΓÇö |
+| F062 | src/services/employerJobs.js | serializeEmployerJobForm | Not tested | ΓÇö |
+| F063 | src/services/employerJobs.js | fetchEmployerProfile | Not tested | ΓÇö |
+| F064 | src/services/employerJobs.js | upsertEmployerProfile | Not tested | ΓÇö |
+| F065 | src/services/employerJobs.js | fetchMyJobs | Not tested | ΓÇö |
+| F066 | src/services/employerJobs.js | fetchMyJobById | Not tested | ΓÇö |
+| F067 | src/services/employerJobs.js | createEmployerJob | Not tested | ΓÇö |
+| F068 | src/services/employerJobs.js | updateEmployerJob | Not tested | ΓÇö |
+| F069 | src/services/externalJobFetch.js | getFetchExternalJobsUrl | Not tested | ΓÇö |
+| F070 | src/services/externalJobFetch.js | fetchExternalJobs | Not tested | ΓÇö |
+| F071 | src/services/externalJobFetch.js | fetchExternalJobsBySource | Not tested | ΓÇö |
+| F072 | src/services/externalJobFetch.js | startNaukriApifyFetch | Not tested | ΓÇö |
+| F073 | src/services/externalJobFetch.js | collectNaukriApifyFetch | Not tested | ΓÇö |
+| F074 | src/services/externalJobFetch.js | seoOptimizeExternalJob | Not tested | ΓÇö |
+| F075 | src/services/externalJobFetch.js | fetchSeoGeminiKeys | Not tested | ΓÇö |
+| F076 | src/services/externalJobFetch.js | fetchCompanyCareerJobs | Not tested | ΓÇö |
+| F077 | src/services/externalJobFetch.js | parseRawJobTextWithGemini | Not tested | ΓÇö |
+| F078 | src/services/jobApplications.js | fetchMyApplicationForJob | Not tested | ΓÇö |
+| F079 | src/services/jobApplications.js | fetchMyApplications | Not tested | ΓÇö |
+| F080 | src/services/jobApplications.js | fetchJobApplications | Not tested | ΓÇö |
+| F081 | src/services/jobApplications.js | fetchJobCandidates | Not tested | ΓÇö |
+| F082 | src/services/jobApplications.js | fetchJobApplicationCounts | Not tested | ΓÇö |
+| F083 | src/services/jobApplications.js | fetchJobApplicationStats | Not tested | ΓÇö |
+| F084 | src/services/jobApplications.js | submitJobApplication | Not tested | ΓÇö |
+| F085 | src/services/jobApplications.js | updateCandidatePipelineStage | Not tested | ΓÇö |
+| F086 | src/services/jobApplications.js | updateApplicationStatus | Not tested | ΓÇö |
+| F087 | src/services/jobApplications.js | updateApplicationRecruiterNotes | Not tested | ΓÇö |
+| F088 | src/services/jobApplications.js | scheduleApplicationInterview | Not tested | ΓÇö |
+| F089 | src/services/jobApplications.js | cancelApplicationInterview | Not tested | ΓÇö |
+| F090 | src/services/jobApplications.js | getApplicationResumeUrl | Not tested | ΓÇö |
+| F091 | src/services/jobApplications.js | formatApplicationTime | Not tested | ΓÇö |
+| F092 | src/services/jobApplyClicks.js | recordExternalApplyClick | Not tested | ΓÇö |
+| F093 | src/services/jobApplyClicks.js | recordAndOpenExternalApply | Not tested | ΓÇö |
+| F094 | src/services/jobApplyClicks.js | fetchStudentProfileRowsByUserIds | Not tested | ΓÇö |
+| F095 | src/services/jobApplyClicks.js | fetchJobApplyClicks | Not tested | ΓÇö |
+| F096 | src/services/jobQuestions.js | validateQuestionInput | Not tested | ΓÇö |
+| F097 | src/services/jobQuestions.js | getAnswerJobQuestionUrl | Not tested | ΓÇö |
+| F098 | src/services/jobQuestions.js | insertPendingJobQuestion | Not tested | ΓÇö |
+| F099 | src/services/jobQuestions.js | requestJobAiAnswer | Not tested | ΓÇö |
+| F100 | src/services/jobQuestions.js | submitJobQuestion | Not tested | ΓÇö |
+| F101 | src/services/jobQuestions.js | getVotedQuestions | Not tested | ΓÇö |
+| F102 | src/services/jobQuestions.js | hasUserVotedHelpful | Not tested | ΓÇö |
+| F103 | src/services/jobQuestions.js | voteQuestionHelpful | Not tested | ΓÇö |
+| F104 | src/services/jobQuestions.js | fetchRecentCommunityQuestions | Not tested | ΓÇö |
+| F105 | src/services/jobQuestions.js | fetchAllCommunityQuestions | Not tested | ΓÇö |
+| F106 | src/services/jobQuestions.js | fetchAdminAllJobQuestions | Not tested | ΓÇö |
+| F107 | src/services/jobQuestions.js | fetchPublishedJobQuestions | Not tested | ΓÇö |
+| F108 | src/services/jobQuestions.js | fetchModeratorJobQuestions | Not tested | ΓÇö |
+| F109 | src/services/jobQuestions.js | saveJobQuestionAnswer | Not tested | ΓÇö |
+| F110 | src/services/jobQuestions.js | publishJobQuestion | Not tested | ΓÇö |
+| F111 | src/services/jobQuestions.js | deleteJobQuestion | Not tested | ΓÇö |
+| F112 | src/services/jobQuestions.js | ignoreJobQuestion | Not tested | ΓÇö |
+| F113 | src/services/jobQuestions.js | fetchQuestionNotifications | Not tested | ΓÇö |
+| F114 | src/services/jobQuestions.js | fetchUnreadQuestionNotificationCount | Not tested | ΓÇö |
+| F115 | src/services/jobQuestions.js | markQuestionNotificationRead | Not tested | ΓÇö |
+| F116 | src/services/jobQuestions.js | dismissQuestionNotification | Not tested | ΓÇö |
+| F117 | src/services/jobQuestions.js | dismissAllQuestionNotifications | Not tested | ΓÇö |
+| F118 | src/services/jobQuestions.js | formatQuestionAsker | Not tested | ΓÇö |
+| F119 | src/services/jobQuestions.js | formatQuestionTime | Not tested | ΓÇö |
+| F120 | src/services/jobRoles.js | fetchLiveJobRoles | Not tested | ΓÇö |
+| F121 | src/services/jobs.js | fetchJobs | Not tested | ΓÇö |
+| F122 | src/services/jobs.js | fetchJobById | Not tested | ΓÇö |
+| F123 | src/services/jobs.js | fetchInstagramJobs | Not tested | ΓÇö |
+| F124 | src/services/jobs.js | getAllJobs | Not tested | ΓÇö |
+| F125 | src/services/jobs.js | getFresherJobs | Not tested | ΓÇö |
+| F126 | src/services/jobs.js | getJobsByCategory | Not tested | ΓÇö |
+| F127 | src/services/jobs.js | getJobsByType | Not tested | ΓÇö |
+| F128 | src/services/jobs.js | searchJobs | Not tested | ΓÇö |
+| F129 | src/services/jobs.js | clearJobsCache | Not tested | ΓÇö |
+| F130 | src/services/quickJobs.js | getQuickJob | Not tested | ΓÇö |
+| F131 | src/services/quickJobs.js | saveQuickJob | Not tested | ΓÇö |
+| F132 | src/services/quickJobs.js | storeReceipt | Not tested | ΓÇö |
+| F133 | src/services/quickJobs.js | claimQuickApplications | Not tested | ΓÇö |
+| F134 | src/services/replyNotifications.js | fetchReplyNotifications | Not tested | ΓÇö |
+| F135 | src/services/replyNotifications.js | fetchUnreadReplyNotificationCount | Not tested | ΓÇö |
+| F136 | src/services/replyNotifications.js | markReplyNotificationRead | Not tested | ΓÇö |
+| F137 | src/services/replyNotifications.js | dismissReplyNotification | Not tested | ΓÇö |
+| F138 | src/services/replyNotifications.js | dismissAllReplyNotifications | Not tested | ΓÇö |
+| F139 | src/services/replyNotifications.js | formatReplyNotificationTime | Not tested | ΓÇö |
+| F140 | src/services/replyNotifications.js | replyNotificationKindLabel | Not tested | ΓÇö |
+| F141 | src/services/siteChat.js | getSiteChatUrl | Not tested | ΓÇö |
+| F142 | src/services/siteChat.js | fetchSiteChatMeta | Not tested | ΓÇö |
+| F143 | src/services/siteChat.js | sendSiteChatMessage | Not tested | ΓÇö |
+| F144 | src/services/siteFeedback.js | validateSiteFeedbackInput | Not tested | ΓÇö |
+| F145 | src/services/siteFeedback.js | submitSiteFeedback | Not tested | ΓÇö |
+| F146 | src/services/siteFeedback.js | fetchPublishedSiteFeedback | Not tested | ΓÇö |
+| F147 | src/services/siteFeedback.js | fetchAdminSiteFeedback | Not tested | ΓÇö |
+| F148 | src/services/siteFeedback.js | publishSiteFeedback | Not tested | ΓÇö |
+| F149 | src/services/siteFeedback.js | ignoreSiteFeedback | Not tested | ΓÇö |
+| F150 | src/services/siteFeedback.js | deleteSiteFeedback | Not tested | ΓÇö |
+| F151 | src/services/siteFeedback.js | formatFeedbackAuthor | Not tested | ΓÇö |
+| F152 | src/services/siteFeedback.js | formatFeedbackTime | Not tested | ΓÇö |
+| F153 | src/services/siteFeedback.js | fetchFeedbackNotifications | Not tested | ΓÇö |
+| F154 | src/services/siteFeedback.js | fetchUnreadFeedbackNotificationCount | Not tested | ΓÇö |
+| F155 | src/services/siteFeedback.js | markFeedbackNotificationRead | Not tested | ΓÇö |
+| F156 | src/services/siteFeedback.js | dismissFeedbackNotification | Not tested | ΓÇö |
+| F157 | src/services/siteFeedback.js | dismissAllFeedbackNotifications | Not tested | ΓÇö |
+| F158 | src/services/studentConsent.js | recordStudentRegistrationConsents | Not tested | ΓÇö |
+| F159 | src/services/studentJobs.js | fetchStudentProfile | Not tested | ΓÇö |
+| F160 | src/services/studentJobs.js | upsertStudentProfile | Not tested | ΓÇö |
+| F161 | src/services/studentResume.js | uploadStudentResume | Not tested | ΓÇö |
+| F162 | src/services/studentResume.js | createResumeSignedUrl | Not tested | ΓÇö |
+| F163 | src/services/studentResume.js | saveResumePathOnProfile | Not tested | ΓÇö |
+| F164 | src/services/webPushSubscriptions.js | saveWebPushSubscription | Not tested | ΓÇö |
+| F165 | src/services/webPushSubscriptions.js | deleteWebPushSubscription | Not tested | ΓÇö |
+| F166 | src/services/youtubeShortTrigger.js | getTriggerYouTubeShortUrl | Not tested | ΓÇö |
+| F167 | src/services/youtubeShortTrigger.js | triggerYouTubeShortUpload | Not tested | ΓÇö |
 
 ## Backend and automation coverage
 
@@ -1311,24 +1311,24 @@ Exercise these with isolated fixtures and controlled recipients; record browser-
 
 | Surface | Required checks | Status | Evidence |
 |---|---|---|---|
-| Authentication, database and storage | Student/employer/admin session expiry, role guards and RLS; cross-account reads/writes denied; resume access restricted | Not tested | — |
-| Quick apply API and receipt redirects | Validation, duplicate submit, receipt claim/ownership and invalid token | Not tested | — |
-| Resume upload/sign/share APIs | File restrictions; signed URLs; unauthorized access; missing object and expired link | Not tested | — |
-| Questions, AI, chat and reply services | Successful result; unavailable provider; rate/timeout errors; moderation and controlled reply delivery | Not tested | — |
-| New-job push, click tracking and admin statistics | One intended dispatch, subscription cleanup, correct target/counts, unauthorized admin access denied | Not tested | — |
-| External jobs and career portal pipelines | Naukri, LinkedIn jobs/posts and company careers; date/experience/source filters; start/collect; dedupe, SEO retry and publication quality | Not tested | — |
-| Daily blog generation | Prompt/input validity, failed generation, review and published article | Not tested | — |
-| YouTube and Drive shorts | OAuth configuration, generation/upload result, retry without duplicate publishing | Not tested | — |
-| Job retention and cache freshness | Display window and stale pruning; keep valid jobs; refresh public caches after changes | Not tested | — |
-| Deployment, migrations, sitemap and middleware | Build; migration/function deployment checks; deep links, crawler metadata and sitemap consistency | Not tested | — |
-| Daily code audit | Queue/history and targeted regression checks; distinguish code audit from user-journey E2E | Not tested | — |
+| Authentication, database and storage | Student/employer/admin session expiry, role guards and RLS; cross-account reads/writes denied; resume access restricted | Not tested | ΓÇö |
+| Quick apply API and receipt redirects | Validation, duplicate submit, receipt claim/ownership and invalid token | Not tested | ΓÇö |
+| Resume upload/sign/share APIs | File restrictions; signed URLs; unauthorized access; missing object and expired link | Not tested | ΓÇö |
+| Questions, AI, chat and reply services | Successful result; unavailable provider; rate/timeout errors; moderation and controlled reply delivery | Not tested | ΓÇö |
+| New-job push, click tracking and admin statistics | One intended dispatch, subscription cleanup, correct target/counts, unauthorized admin access denied | Not tested | ΓÇö |
+| External jobs and career portal pipelines | Naukri, LinkedIn jobs/posts and company careers; date/experience/source filters; start/collect; dedupe, SEO retry and publication quality | Not tested | ΓÇö |
+| Daily blog generation | Prompt/input validity, failed generation, review and published article | Not tested | ΓÇö |
+| YouTube and Drive shorts | OAuth configuration, generation/upload result, retry without duplicate publishing | Not tested | ΓÇö |
+| Job retention and cache freshness | Display window and stale pruning; keep valid jobs; refresh public caches after changes | Not tested | ΓÇö |
+| Deployment, migrations, sitemap and middleware | Build; migration/function deployment checks; deep links, crawler metadata and sitemap consistency | Not tested | ΓÇö |
+| Daily code audit | Queue/history and targeted regression checks; distinguish code audit from user-journey E2E | Not tested | ΓÇö |
 
 ## Mobile UI acceptance checklist (every screen)
 
 - Check 320, 360, 390 and 430px phone widths, portrait/landscape, 768px tablet and 1280px desktop. Record actual browser/device; include Android Chrome and iOS Safari for affected mobile flows when available.
 - No page-level horizontal scrolling, clipped text, overlapping controls or hidden submit actions. Tables may have clearly contained horizontal scrolling or mobile cards.
 - Readable labels and validation; suitable input types/autocomplete; long text and 200% zoom; keyboard must not cover focused fields or submit actions.
-- Aim for at least 44 × 44px touch controls, visible focus, meaningful accessible labels, keyboard navigation and readable contrast.
+- Aim for at least 44 ├ù 44px touch controls, visible focus, meaningful accessible labels, keyboard navigation and readable contrast.
 - Menus/modals fit the viewport, scroll internally, close reliably, restore focus and respect safe areas.
 - Bottom navigation, chat, consent, feedback and notifications must not obscure one another or page content.
 - Verify loading, empty, error/retry, success, disabled and permission-denied states; slow network and repeated taps.
@@ -1523,7 +1523,7 @@ Copy one record per completed or attempted feature/screen.
 
 - Scope: S011, S014, S015; develop baseline e04b8d9, 2026-10-14 Asia/Kolkata.
 - Fixes:
-  - EmployerRegisterPage: Upgraded industry and location select inputs to text-base preventing iOS Safari viewport auto-zoom; elevated registration CTA button to min-h-12 w-full (48px touch target); elevated "Sign in" and "Candidate registration →" links to min-h-11 (44px) inline-flex touch targets; added pb-16 safe-area bottom padding.
+  - EmployerRegisterPage: Upgraded industry and location select inputs to text-base preventing iOS Safari viewport auto-zoom; elevated registration CTA button to min-h-12 w-full (48px touch target); elevated "Sign in" and "Candidate registration ΓåÆ" links to min-h-11 (44px) inline-flex touch targets; added pb-16 safe-area bottom padding.
   - EmployerProfilePage & EmployerProfileForm: Replaced raw anchor tags with client-side Links wrapped in an inline-flex min-h-11 layout; elevated profile save button to min-h-12 w-full sm:w-auto text-base; added pb-16 bottom spacing to EmployerShell main view container.
   - Documentation: Updated `docs/MOBILE_UI_STATUS.md` and `docs/SCREEN_FUNCTIONALITY_TEST_TRACKER.md` reflecting completed Batch 8 and in-progress Day 8 queue status.
 - Verification: node --test tests/*.test.mjs passed 127/127 tests; ESLint passed with 0 errors on modified files; Vite production build completed with exit code 0.
@@ -1545,7 +1545,7 @@ Copy one record per completed or attempted feature/screen.
 
 - Scope: S004, S005; develop baseline 581463a, 2026-10-14 Asia/Kolkata.
 - Fixes:
-  - AdminQuickJobPage: Standardized general action buttons with inline-flex min-h-12 items-center justify-center (48px touch targets); sized dynamic field reorder controls (↑ and ↓) to dedicated 48x48px touch squares with vertical centering and clear disabled contrast; upgraded field Required and Accept applications checkboxes to min-h-12 cursor-pointer with 20px accessible checkbox boxes (size-5); standardized candidate directory back link to min-h-12; converted post-save share tray to responsive flex-col sm:flex-row layout with full-width mobile action buttons; elevated sticky bottom submit bar spacer to h-24 sm:hidden.
+  - AdminQuickJobPage: Standardized general action buttons with inline-flex min-h-12 items-center justify-center (48px touch targets); sized dynamic field reorder controls (Γåæ and Γåô) to dedicated 48x48px touch squares with vertical centering and clear disabled contrast; upgraded field Required and Accept applications checkboxes to min-h-12 cursor-pointer with 20px accessible checkbox boxes (size-5); standardized candidate directory back link to min-h-12; converted post-save share tray to responsive flex-col sm:flex-row layout with full-width mobile action buttons; elevated sticky bottom submit bar spacer to h-24 sm:hidden.
   - AdminShell: Added pb-16 safe-area bottom clearance to main container preventing fixed bottom mobile bar overlap across all admin views.
   - Documentation: Updated `docs/MOBILE_UI_STATUS.md` and `docs/SCREEN_FUNCTIONALITY_TEST_TRACKER.md` reflecting completed Batch 10 and in-progress Day 10 queue status.
 - Verification: node --test tests/*.test.mjs passed 127/127 tests; ESLint passed with 0 errors on modified files; Vite production build completed with exit code 0.
@@ -1579,7 +1579,7 @@ Copy one record per completed or attempted feature/screen.
 
 
 
-## Delivery summary — 2026-10-14
+## Delivery summary ΓÇö 2026-10-14
 
 Remote verification: origin/develop contains 9c94e4b4c1e98b810a51d98faae9b75b27f542fa. Search fixes were delivered in 9922b0f and Home/Jobs mobile fixes in 5c490b2. Later UI batches through 9c94e4b are also committed and pushed.
 
@@ -1616,41 +1616,41 @@ Delivery status: fixed application commits above confirmed on origin/develop; th
 - Build: npm run build exited 0; final Vite production rebuild after Escape scoping also exited 0 with 604 modules and PWA generated. Existing large-chunk/Browserslist warnings remain. Sandboxed sitemap fetch fell back to static URLs; generated sitemap restored and excluded.
 
 
-### UI continuation 2026-10-14 — S022, S023
+### UI continuation 2026-10-14 ΓÇö S022, S023
 
 - Implemented: Student recovery pages: bottom navigation clearance and 44px return link.
 - Functional E2E and full mobile acceptance remain In progress. Source changes, lint and builds are supplemental evidence; no authenticated journey is implied. Details and check results recorded below.
 - Checks: ESLint and Vite production build passed. Browser at 320x740: recovery form fits; return link measured 43.99px (44px target); reset without a session shows invalid/expired-link recovery state. No reset email sent and no password changed. Other devices, valid recovery session and backend flow remain pending. User explicitly expanded scope to all screens; docs/UI_IMPROVEMENT_CHECKLIST.md tracks implementation and independent verification for all 79 routes.
 
 
-### UI continuation 2026-10-14 — S007, S056, S060, S061, S062, S063, S067, S068, S069, S070, S071, S072, S073, S074, S075, S076, S077, S078, S079
+### UI continuation 2026-10-14 ΓÇö S007, S056, S060, S061, S062, S063, S067, S068, S069, S070, S071, S072, S073, S074, S075, S076, S077, S078, S079
 
 - Implemented: Category listing hero shows supported controls only; fixed city is read-only; loading and empty-search reset actions; article wrapping.
 - Functional E2E and full mobile acceptance remain In progress. Source changes, lint and builds are supplemental evidence; no authenticated journey is implied. Details and check results recorded below.
 - Checks: changed-file ESLint, category taxonomy/filter/source tests and production build passed. Browser visited each of the 17 category routes individually at 320x740; correct h1, no unsupported category select, page scrollWidth 305px within 320px. Logistics unmatched-search reset restored input/listings. Evidence: docs/qa/2026-10-14/category-route-checks.json and category-mobile.jpg. Other widths/devices and complete journeys pending. Home/Jobs reopened because HeroSection changed.
 
 
-### UI continuation 2026-10-14 — S046, S047, S048, S049, S050, S051, S052, S053, S054, S055
+### UI continuation 2026-10-14 ΓÇö S046, S047, S048, S049, S050, S051, S052, S053, S054, S055
 
 - Implemented: Public content spacing and long-text wrapping; accessible Q&A modal; company actions and result wording.
 - Functional E2E and full mobile acceptance remain In progress. Source changes, lint and builds are supplemental evidence; no authenticated journey is implied. Details and check results recorded below.
 - Checks: ESLint, blog markdown and company unit/contract tests passed; Vite production build passed. Browser visited About, Contact, Privacy, Terms, Disclaimer, Blog, Feedback, Q&A, Companies individually at 320x740: page scrollWidth 305px within 320px. Opened a published blog article from its visible link. Q&A dialog opened, fit viewport, closed with Escape and restored Ask a Doubt focus. No question, vote or feedback submitted. Evidence: public-route-checks.json, qa-dialog-mobile.jpg. Full content/state/device/keyboard journeys remain pending.
 
 
-### UI continuation 2026-10-14 — S029, S030, S031, S032, S033, S034, S036, S037, S038
+### UI continuation 2026-10-14 ΓÇö S029, S030, S031, S032, S033, S034, S036, S037, S038
 
 - Implemented: Admin control sizing/focus baseline; stacked job/blog form actions; SQL toggle layout; labelled job filters; bounded import report and detail grids.
 - Functional E2E and full mobile acceptance remain In progress. Source changes, lint and builds are supplemental evidence; no authenticated journey is implied. Details and check results recorded below.
 - Checks: changed-file ESLint, admin job form/scope/import persistence tests and Vite build passed. Real AdminJobForm/AdminBlogForm rendered in a temporary unauthenticated fixture without save/publish actions, checked at six widths; scrollWidth remained within viewport. Evidence: admin-forms-mobile.jpg and admin-form-widths.json. Admin shell shared CSS affects all admin routes; previous mobile verification is reopened. Import runs, publication, ownership, authenticated lists/modals and redirects remain untested; no access guards were bypassed. These are implementation checks, not E2E.
 
 
-### UI continuation 2026-10-14 — S039, S040, S041, S042, S043, S044, S045
+### UI continuation 2026-10-14 ΓÇö S039, S040, S041, S042, S043, S044, S045
 
 - Implemented: Management filter labels, moderation text wrapping, employer links, notification table scrolling, bill preview spacing and accessible student export/share dialogs.
 - Functional E2E and full mobile acceptance remain In progress. Source changes, lint and builds are supplemental evidence; no authenticated journey is implied. Details and check results recorded below.
 - Checks: changed-file ESLint and employer/student filter/pagination/export tests passed; production build passed. Synthetic StudentExportDialog/ShareStudentDialog/AdminBillDocument fixture: export Escape and share Cancel restore opener focus, selection controls render, share dialog stays within viewport at all six widths, long-name bill preview stays within 320px. Evidence: student-share-mobile.jpg, bill-preview-mobile.jpg, student-share-widths.json. No actual student data exported/shared and no bills issued. Moderation/push/company/account actions and all authenticated states remain pending; test push was not sent.
 
-## All-screen implementation pass — 2026-10-14
+## All-screen implementation pass ΓÇö 2026-10-14
 
 User explicitly requested continued sequential work across all screens, superseding the earlier two-screen daily planning limit. Per-route checklist: docs/UI_IMPROVEMENT_CHECKLIST.md. All 79 screen/route entries now map to a scoped UI implementation batch (shared components and redirect variants included). Implementation coverage does not establish full screen acceptance.
 
@@ -1671,7 +1671,7 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
     5. **Unhandled Rejection Object Formatting (`[object Object]`)**: Serialized message/object payload in `handleUnhandledRejection` in `src/lib/errorReporter.js`.
     6. **Third-Party Noise Auto-Ignore**: Updated `/api/report-error.js` so noise patterns automatically set `status: 'ignored'` rather than keeping records in `'open'`.
 - Verification:
-  - `npm run bugs:list`: 0 open bugs remaining (🎉 No open production bugs found in site_error_logs).
+  - `npm run bugs:list`: 0 open bugs remaining (≡ƒÄë No open production bugs found in site_error_logs).
   - `node --test tests/*.test.mjs`: All 278 tests passed, 0 failed.
   - `npm run lint`: Passed with 0 errors.
   - `npm run build`: Passed cleanly with all Vite & PWA assets generated.
@@ -1756,12 +1756,12 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
     - Enhanced role matching to match candidate target category and interested job roles.
     - Added normalized skill matching alias resolution (`skillMatchKey`) so equivalents like `React.js` and `React` or `Node.js` and `NodeJS` match consistently in candidate eligibility.
   - Quick Targeting Presets:
-    - Added 1-click preset filters in `CandidateFinderFilters.jsx` for rapid candidate segmentation: `🌱 Freshers Only`, `💼 Experienced`, `⚡ Immediate Joiners`, `📍 Vizag Location`, plus top target roles (Software Developer, Python Developer, Data Analyst, Graphic Designer, etc.).
+    - Added 1-click preset filters in `CandidateFinderFilters.jsx` for rapid candidate segmentation: `≡ƒî▒ Freshers Only`, `≡ƒÆ╝ Experienced`, `ΓÜí Immediate Joiners`, `≡ƒôì Vizag Location`, plus top target roles (Software Developer, Python Developer, Data Analyst, Graphic Designer, etc.).
     - Elevated `branch` and `graduation_year` into the primary targeting filter grid for instant accessibility without expanding extra filter sections.
   - Recruiter Discovery & Contact Action UI:
-    - Overhauled Candidate Cards (`CandidateSearchCard.jsx`): prominent role banner (`🎯 Seeking: [Role]`), structured education subtitle (`🎓 [Degree] in [Branch] · Class of [Batch] · [College]`), visual attribute badges (fresher/exp, availability, location, expected salary).
+    - Overhauled Candidate Cards (`CandidateSearchCard.jsx`): prominent role banner (`≡ƒÄ» Seeking: [Role]`), structured education subtitle (`≡ƒÄô [Degree] in [Branch] ┬╖ Class of [Batch] ┬╖ [College]`), visual attribute badges (fresher/exp, availability, location, expected salary).
     - Added matched skills highlighting with emerald checkmarks so recruiters immediately see why a candidate matches their criteria.
-    - Provided direct 1-click recruiter contact action bar on each card: 💬 WhatsApp (with pre-filled personalized greeting with candidate name & platform reference), 📞 Call, ✉️ Email, 📋 Copy quick summary, and 📤 Share candidate card.
+    - Provided direct 1-click recruiter contact action bar on each card: ≡ƒÆ¼ WhatsApp (with pre-filled personalized greeting with candidate name & platform reference), ≡ƒô₧ Call, Γ£ë∩╕Å Email, ≡ƒôï Copy quick summary, and ≡ƒôñ Share candidate card.
     - Added dual-view toggle: **Rich Cards View** and compact **Recruiter Table View** (`CandidateTableView.jsx`) for scanning large candidate volumes with sortable/tabular layouts, contact triggers, and matched skill pills.
   - Student Registration Data Capture:
     - Added optional `expected_salary_min` and `expected_salary_max` (LPA / monthly) inputs to Step 3 of the registration wizard (`StudentRegisterWizard.jsx`) ensuring compensation expectations are captured at signup.
@@ -1792,13 +1792,13 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
     - Added comprehensive constraints, unique `(job_id, student_user_id)` index, `updated_at` trigger, and RLS policies ensuring both admins and authorized employers (`can_view_job_applications`) can view and update candidate stages, recruiter notes, and interview details.
     - Updated storage policy on `student-resumes` bucket so employers can download/view resumes referenced in `job_suitable_profiles`.
   - Admin Candidate Assignment UI:
-    - Added `🌟 Assign to Job` action in `AdminStudentsPage.jsx` across both the search results header (assign up to top 50 filtered candidates) and the candidate shortlist action bar.
+    - Added `≡ƒîƒ Assign to Job` action in `AdminStudentsPage.jsx` across both the search results header (assign up to top 50 filtered candidates) and the candidate shortlist action bar.
     - Built accessible native modal `AssignCandidatesDialog.jsx` with instant company/job search, candidate count pills, custom admin recommendation notes input (e.g., *"Matched GIS developer vacancy with Python skills"*), and bulk upsert execution.
   - Employer Dashboard & Pipeline:
-    - Upgraded `EmployerJobApplicationsPage.jsx` with tabbed architecture: `📥 Direct Applicants` vs `🌟 Suitable Profiles`.
-    - Added prominent admin curation banner and distinct funnel stages for suitable profiles (`🌟 Suitable`, `📞 Contacted`, `✓ Shortlisted`, `📅 Interview Scheduled`, `Processing`, `★ Hired`, `✕ Rejected`).
-    - Added admin recommendation note callout on candidate cards (`JobApplicationCard.jsx`) and highlighted `🌟 Suitable` badge in table view (`JobApplicationTable.jsx`).
-    - Added 1-click `📞 Mark Contacted` action, contextual WhatsApp greeting mentioning the admin recommendation for that specific position, and synchronized recruiter notes/interview scheduler.
+    - Upgraded `EmployerJobApplicationsPage.jsx` with tabbed architecture: `≡ƒôÑ Direct Applicants` vs `≡ƒîƒ Suitable Profiles`.
+    - Added prominent admin curation banner and distinct funnel stages for suitable profiles (`≡ƒîƒ Suitable`, `≡ƒô₧ Contacted`, `Γ£ô Shortlisted`, `≡ƒôà Interview Scheduled`, `Processing`, `Γÿà Hired`, `Γ£ò Rejected`).
+    - Added admin recommendation note callout on candidate cards (`JobApplicationCard.jsx`) and highlighted `≡ƒîƒ Suitable` badge in table view (`JobApplicationTable.jsx`).
+    - Added 1-click `≡ƒô₧ Mark Contacted` action, contextual WhatsApp greeting mentioning the admin recommendation for that specific position, and synchronized recruiter notes/interview scheduler.
     - Added suitable profile count badge and 1-click view link on employer job cards in `EmployerJobsListPage.jsx`.
     - Extended Excel export (`applicationExport.js`) to include admin recommendation notes.
 - Verification Evidence:
@@ -1822,7 +1822,7 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
       - **Dropdown 2 (Job/Vacancy)**: Dynamic, dependent dropdown that activates upon company selection and displays only the vacancies belonging to that company. Auto-selects if company has only 1 vacancy. Displays selected job requirements card (location, salary, required skills).
     - Added **Quantity Selector**: Admin can choose `All (N)`, `Top 50`, `Top 100`, `Top 250`, or `Custom count` when assigning candidates.
   - `src/pages/AdminStudentsPage.jsx`:
-    - Removed the 50-candidate slice cap on `🌟 Assign to Job` so all filtered candidates can be assigned.
+    - Removed the 50-candidate slice cap on `≡ƒîƒ Assign to Job` so all filtered candidates can be assigned.
     - Expanded "Candidates per page" options to `['25', '50', '100', '250', '500', '1000']`.
     - Added `Shortlist all matching ({filteredStudents.length})` button to shortlist across all pages in a single click.
     - Connected `fetchAllCompanyJobsForAssignment` so all 1,000 active company vacancies are available in the assignment dialog.
@@ -1846,7 +1846,7 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
     - Shows `Admin & Employer Posted` badge.
     - Default company dropdown lists only genuine platform companies.
     - Added an optional checkbox toggle: `Include external scrapes (LinkedIn/Naukri)` for administrative flexibility if ever needed.
-    - Added source badges (`🏢 Employer-Posted` vs `⭐ Admin Post`) in the selected job preview card.
+    - Added source badges (`≡ƒÅó Employer-Posted` vs `Γ¡É Admin Post`) in the selected job preview card.
   - Added test in `tests/job-suitable-profiles.test.mjs` verifying default scoping behavior.
 - Verification Evidence:
   - Automated tests: `node --test tests/*.test.mjs` passed 186/186 tests (100% pass rate).
@@ -1865,13 +1865,13 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
      - Added a dedicated `Teaching & Education` skill group to `STUDENT_SKILL_OPTIONS` in `studentProfileOptions.js` (`teaching`, `classroom management`, `lesson planning`, `curriculum development`, `student mentoring`, `online tutoring`).
      - Aligned with candidate category `teaching_training` ("Teaching / Training").
   2. Company Side (Schools, colleges, institutes looking for teachers):
-     - Verified platform vacancies exist (e.g. `Root and right learning` → `Teacher`, `Achievvers Junior College of Aakash` → `Chemistry faculty`, `CMT Business School` → `Faculty`, etc.) under Education category.
+     - Verified platform vacancies exist (e.g. `Root and right learning` ΓåÆ `Teacher`, `Achievvers Junior College of Aakash` ΓåÆ `Chemistry faculty`, `CMT Business School` ΓåÆ `Faculty`, etc.) under Education category.
   3. Admin Matching & Suitable Profiles Assignment:
      - Added `Teacher` quick filter pill directly to `POPULAR_TARGET_ROLES` in `CandidateFinderFilters.jsx`. Clicking it immediately filters all candidates desiring teacher roles.
      - Admins can filter by sector (`Teaching / Training`), qualification, or teaching skills.
      - Admins can assign all matching teachers directly to the company vacancy as Suitable Profiles.
   4. Employer Dashboard:
-     - Recruiter logs in → opens job → views `🌟 Suitable Profiles` → reviews teacher credentials & admin notes → schedules interview or contacts via WhatsApp.
+     - Recruiter logs in ΓåÆ opens job ΓåÆ views `≡ƒîƒ Suitable Profiles` ΓåÆ reviews teacher credentials & admin notes ΓåÆ schedules interview or contacts via WhatsApp.
 - Verification Evidence:
   - Automated tests: `node --test tests/*.test.mjs` passed 186/186 tests (100% pass rate).
   - ESLint: `npm run lint` passed with 0 errors and 0 warnings.
@@ -1888,15 +1888,15 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
   2. *"the status of the job also should chnage to viewd ."*
 - Implementation & Key Changes:
   1. **Candidate Contact Masking**:
-     - Contact details (phone and email) are masked by default for employers (`98••••••10`, `ki••••••@gmail.com`).
-     - Clicking `👁 View` on phone, email, WhatsApp, or resume reveals the full details and transitions application status to `'viewed'`.
+     - Contact details (phone and email) are masked by default for employers (`98ΓÇóΓÇóΓÇóΓÇóΓÇóΓÇó10`, `kiΓÇóΓÇóΓÇóΓÇóΓÇóΓÇó@gmail.com`).
+     - Clicking `≡ƒæü View` on phone, email, WhatsApp, or resume reveals the full details and transitions application status to `'viewed'`.
   2. **Multi-Channel Student Notifications**:
      - Immediate dispatch of in-app bell notification in `public.reply_notifications` (`kind = 'application_status'`).
-     - Web Push notification dispatched to student device with tailored payload (`👀 Contact Viewed: <Role>` or `👀 Resume Viewed: <Role>`).
+     - Web Push notification dispatched to student device with tailored payload (`≡ƒæÇ Contact Viewed: <Role>` or `≡ƒæÇ Resume Viewed: <Role>`).
   3. **Job Status Dynamically Changes to 'Viewed'**:
      - `StudentApplyButton.jsx` now takes `applicationStatus`. When `alreadyApplied` is true, the button dynamically displays `Viewed` with dedicated badge styling (`bg-slate-800 text-white ring-2 ring-slate-400/50`) instead of being statically hardcoded to `Applied`.
      - `JobDetailsPage.jsx` forwards `applicationStatus={existingApplication?.status}` to both desktop and mobile sticky buttons.
-     - `HiringProgressCard.jsx` now checks `applicationStatus` even when hiring progress metrics are locked (`< 50` applicants), displaying `👁️ Application viewed by employer` with description: *"The employer has opened and reviewed your application details."*
+     - `HiringProgressCard.jsx` now checks `applicationStatus` even when hiring progress metrics are locked (`< 50` applicants), displaying `≡ƒæü∩╕Å Application viewed by employer` with description: *"The employer has opened and reviewed your application details."*
      - `AdminJobApplicationsPage.jsx` forwards `meta` parameters in `handleStatusChange` for full feature parity.
 - Verification Evidence:
   - Automated tests: `node --test tests/*.test.mjs` passed 260/260 tests (100% pass rate).
@@ -1912,19 +1912,19 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
   - S012 `/student/applied-jobs` (`StudentApplicationsPage.jsx` & `HiringProgressCard.jsx`)
   - Backend & Push Notifications (`applicationPushNotify.js`, `api/notify-application-status.js`)
 - User Request Addressed:
-  - *"Option 1: Automate Call / WhatsApp click → changes status to Contacted & notifies student; Automate Shortlist click → updates status to Screened & notifies student; Fix screened notification template in applicationPushNotify.js."*
+  - *"Option 1: Automate Call / WhatsApp click ΓåÆ changes status to Contacted & notifies student; Automate Shortlist click ΓåÆ updates status to Screened & notifies student; Fix screened notification template in applicationPushNotify.js."*
 - Implementation & Key Changes:
   1. **Call & WhatsApp Auto-Contacted**:
      - Clicking the direct Phone Call (`tel:`) or WhatsApp Candidate button now automatically advances the candidate's stage to `'contacted'` (from `applied`, `viewed`, or `suitable`), reveals contact details, and notifies the student immediately.
-     - Student receives Web Push & in-app bell notification: `📞 Recruiter Contacted: <Role> - <Company> reached out to you via Call / WhatsApp regarding <Role>.`
-  2. **Shortlist (`✓ Shortlist`) Quick Action**:
-     - The `✓ Shortlist` pill is now visible and active for candidates in `applied`, `viewed`, `contacted`, `external_click`, and `suitable` stages.
-     - Clicking `✓ Shortlist` immediately advances the status to `'screened'` with `forceNotify: true`.
-     - Student receives Web Push & in-app bell notification: `⭐ Profile Shortlisted: <Role> - Great news! <Company> has shortlisted your profile for the next round.`
+     - Student receives Web Push & in-app bell notification: `≡ƒô₧ Recruiter Contacted: <Role> - <Company> reached out to you via Call / WhatsApp regarding <Role>.`
+  2. **Shortlist (`Γ£ô Shortlist`) Quick Action**:
+     - The `Γ£ô Shortlist` pill is now visible and active for candidates in `applied`, `viewed`, `contacted`, `external_click`, and `suitable` stages.
+     - Clicking `Γ£ô Shortlist` immediately advances the status to `'screened'` with `forceNotify: true`.
+     - Student receives Web Push & in-app bell notification: `Γ¡É Profile Shortlisted: <Role> - Great news! <Company> has shortlisted your profile for the next round.`
   3. **Templates & Filters**:
      - Fixed `buildApplicationStatusPushPayload` to support `screened` (in addition to legacy `shortlisted`) and `contacted`.
      - Added `'contacted'` to `APPLICATION_STATUSES`, `ADMIN_STATUS_OPTIONS`, `APPLICANT_FUNNEL_STAGES`, `SUMMARY_STATUS_ORDER`, and `STUDENT_STATUS_FILTERS`.
-     - Updated `StudentApplyButton` to display `Contacted` (`bg-sky-700`) and `HiringProgressCard` to display `📞 Contacted by employer`.
+     - Updated `StudentApplyButton` to display `Contacted` (`bg-sky-700`) and `HiringProgressCard` to display `≡ƒô₧ Contacted by employer`.
      - Added database migration `20261026_application_status_contacted.sql` with graceful fallback in `updateCandidatePipelineStage`.
 - Verification Evidence:
   - Automated tests: `node --test tests/*.test.mjs` passed 262/262 tests (100% pass rate).
@@ -1966,7 +1966,7 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
   - Production SQL inspection confirmed `public.job_suitable_profiles`, required `profile_snapshot` assignment column, and `Admins manage suitable profiles` RLS policy.
   - Production PostgREST request to `job_suitable_profiles?select=id&limit=1` returned HTTP 200 with `[]`, confirming the schema-cache error is resolved.
   - Focused automated regression: `node --test tests/job-suitable-profiles.test.mjs` passed 8/8.
-  - Functional E2E: In progress; the full authenticated admin assignment → employer Suitable Profiles journey was reopened and was not marked Tested because no test candidate/job data was created during this repair.
+  - Functional E2E: In progress; the full authenticated admin assignment ΓåÆ employer Suitable Profiles journey was reopened and was not marked Tested because no test candidate/job data was created during this repair.
   - Mobile UI: In progress; no layout changed and no fresh narrow-viewport journey was performed.
 
 ## QA-2026-11-03: Employer Job Applicant Excel Export Hidden
@@ -1989,7 +1989,7 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
 - Issue: Candidate card was excessively tall (~400px+), dominated by empty colored boxes ("Interview Round" and "Private Recruiter Notes" showing even when empty), duplicate "Suitable Profile" badges, bloated button padding caused by child `min-h-11` overrides, and nested card borders.
 - Optimization:
   - Eliminated the two empty placeholder boxes for Interview Round and Recruiter Notes when no data is set, reducing empty card height by ~50%.
-  - Added streamlined quick action triggers `📅 Schedule Interview` and `📝 Add Note` in the Quick Actions toolbar. When triggered, the respective form smoothly expands into the card.
+  - Added streamlined quick action triggers `≡ƒôà Schedule Interview` and `≡ƒô¥ Add Note` in the Quick Actions toolbar. When triggered, the respective form smoothly expands into the card.
   - Deduped the "Suitable Profile" badge in the header so it doesn't repeat on both the left and right side.
   - Streamlined the contact & resume row with balanced, compact pill buttons and subtle border framing.
   - Tightened header avatar (40px) and typography for high-density ATS scanning.
@@ -2011,10 +2011,10 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
     - **Private / Admin Notes**: Quick-toggle pill showing candidate count.
     - **Deep Recruiter Notes Search**: Candidates can be discovered by words inside recruiter notes.
   - Elevated Candidate Toolbar UI/UX into a 4-tier responsive panel:
-    - Row 1: Search bar with instant clear button (`✕`), multi-attribute Sort selector (`Newest`, `⭐ Recommended first`, `Earliest registered`, `Name A-Z`, `Has Resume first`), and Cards/Table layout switch.
-    - Row 2: Interactive quick-filter toggle pills with live count badges (`⭐ Recommended`, `📄 Has Resume`, `📞 Has Phone`, `🎓 Freshers`, `💼 Experienced`, `📅 Interview Scheduled`, `📝 Has Notes`).
+    - Row 1: Search bar with instant clear button (`Γ£ò`), multi-attribute Sort selector (`Newest`, `Γ¡É Recommended first`, `Earliest registered`, `Name A-Z`, `Has Resume first`), and Cards/Table layout switch.
+    - Row 2: Interactive quick-filter toggle pills with live count badges (`Γ¡É Recommended`, `≡ƒôä Has Resume`, `≡ƒô₧ Has Phone`, `≡ƒÄô Freshers`, `≡ƒÆ╝ Experienced`, `≡ƒôà Interview Scheduled`, `≡ƒô¥ Has Notes`).
     - Row 3: 5-column dropdown filter grid (`Qualification`, `Experience`, `Skill`, `Passout Year`, `Availability`).
-    - Row 4: Active filter status bar with individual dismiss chips (`✕`), candidate match counter (`Showing X of Y candidates`), and a prominent `Clear all filters` button.
+    - Row 4: Active filter status bar with individual dismiss chips (`Γ£ò`), candidate match counter (`Showing X of Y candidates`), and a prominent `Clear all filters` button.
 - Verification:
   - Automated tests: `node --test tests/application-filters.test.mjs tests/employer-linked-job-applications.test.mjs tests/job-suitable-profiles.test.mjs` passed 23/23 tests.
   - Lint: `npm run lint` passed with 0 errors and 0 warnings.
@@ -2032,13 +2032,13 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
   - **Admin-Only Visibility**:
     - Strictly rendered inside Admin candidate management screens; invisible to students and employers.
   - **Payment Recording Dialog**:
-    - Added `AdminCandidatePaymentModal.jsx`: records placement amount (₹), auto-picks current date (editable with "Set Today" trigger), placed company name, and transaction reference/notes.
+    - Added `AdminCandidatePaymentModal.jsx`: records placement amount (Γé╣), auto-picks current date (editable with "Set Today" trigger), placed company name, and transaction reference/notes.
     - Allows updating payment or removing paid status with confirmation.
   - **Visual Badges & Metrics**:
-    - High-visibility `💎 Placed & Paid (₹XX,XXX) · [Company]` badge on candidate cards and table rows.
-    - Added top summary metric: `💎 Placed & Paid: X (₹Y total revenue)`.
+    - High-visibility `≡ƒÆÄ Placed & Paid (Γé╣XX,XXX) ┬╖ [Company]` badge on candidate cards and table rows.
+    - Added top summary metric: `≡ƒÆÄ Placed & Paid: X (Γé╣Y total revenue)`.
   - **Filtering & Search**:
-    - Added `Payment status` dropdown selector in Candidate Finder toolbar: `All payment statuses`, `💎 Placed & Paid`, `Unpaid / Not Marked`.
+    - Added `Payment status` dropdown selector in Candidate Finder toolbar: `All payment statuses`, `≡ƒÆÄ Placed & Paid`, `Unpaid / Not Marked`.
     - Searching by placed company or "paid" surfaces matched candidates via `studentSearchBlob`.
   - **Excel Export**:
     - Added `Placement & Payment` group in `StudentExportDialog.jsx` and `studentExport.js` (`isPaid`, `paymentAmount`, `paymentDate`, `placedCompany`, `paymentNotes`).
@@ -2098,7 +2098,7 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
 
 ## QA-2026-11-25-Software-Portals-Live-Sync
 
-- Live-verified and synced **Growww Tech** (`https://growwwtech.com/careers` — 3 active Vizag roles), **Innocito** (`https://innocito.com/careers` — 3 active Vizag roles), **Sails Software** (`https://careers.sailssoftware.com/sailssoftware/` — 0 active open roles on live check, portal verified), and **XTGlobal** (`https://xtglobal.zohorecruit.in/jobs/Careers` — 63 active Vizag/hybrid roles) to the Supabase publish list (`is_directory_approved = true`, `is_active_for_scrape = true`).
+- Live-verified and synced **Growww Tech** (`https://growwwtech.com/careers` ΓÇö 3 active Vizag roles), **Innocito** (`https://innocito.com/careers` ΓÇö 3 active Vizag roles), **Sails Software** (`https://careers.sailssoftware.com/sailssoftware/` ΓÇö 0 active open roles on live check, portal verified), and **XTGlobal** (`https://xtglobal.zohorecruit.in/jobs/Careers` ΓÇö 63 active Vizag/hybrid roles) to the Supabase publish list (`is_directory_approved = true`, `is_active_for_scrape = true`).
 - Disabled `is_active_for_scrape` on duplicate/variant company rows for Sails Software and XTGlobal to prevent duplicate scraping.
 - Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
 
@@ -2109,14 +2109,14 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
 
 ## QA-2026-11-25-Infinite-And-PBL-Live-Sync
 
-- Live-verified and synced **Infinite Computer Solutions** (`a5c59cbe-11aa-41d4-a0ca-c2a94326687d`, `https://sjobs.brassring.com/TGNewUI/Search/Home/Home?partnerid=26656&siteid=5008#keyWord=Visakhapatnam` — 1 active exact Visakhapatnam role *Senior Network Engineer*, `60458`, excluding non-Vizag roles) and **PBL Transport Corporation** (`040c50a3-7411-4c6d-9f58-e5a8e574d52c`, `https://jobs.pbltransport.co.in/jobs/Careers` — 21 active exact Visakhapatnam roles, excluding 23 non-Vizag roles) with `verified_careers_url`, `is_directory_approved = true`, and `is_active_for_scrape = true` in Supabase.
+- Live-verified and synced **Infinite Computer Solutions** (`a5c59cbe-11aa-41d4-a0ca-c2a94326687d`, `https://sjobs.brassring.com/TGNewUI/Search/Home/Home?partnerid=26656&siteid=5008#keyWord=Visakhapatnam` ΓÇö 1 active exact Visakhapatnam role *Senior Network Engineer*, `60458`, excluding non-Vizag roles) and **PBL Transport Corporation** (`040c50a3-7411-4c6d-9f58-e5a8e574d52c`, `https://jobs.pbltransport.co.in/jobs/Careers` ΓÇö 21 active exact Visakhapatnam roles, excluding 23 non-Vizag roles) with `verified_careers_url`, `is_directory_approved = true`, and `is_active_for_scrape = true` in Supabase.
 - Added native BrassRing and Zoho Recruit extractors in [`supabase/functions/fetch-external-jobs/company-careers.ts`](file:///d:/School%20Project/VIzagJobs/supabase/functions/fetch-external-jobs/company-careers.ts), unit tests in [`tests/company-career-fetch.test.mjs`](file:///d:/School%20Project/VIzagJobs/tests/company-career-fetch.test.mjs), defaults in [`src/services/adminCompanies.js`](file:///d:/School%20Project/VIzagJobs/src/services/adminCompanies.js) and [`scripts/lib/curated-companies.mjs`](file:///d:/School%20Project/VIzagJobs/scripts/lib/curated-companies.mjs), and migration [`supabase/migrations/20261125083000_verified_infinite_and_pbl_vizag_careers.sql`](file:///d:/School%20Project/VIzagJobs/supabase/migrations/20261125083000_verified_infinite_and_pbl_vizag_careers.sql).
 - Verification: `node --test tests/company-career-fetch.test.mjs` (65 passed, 0 failed) and `git diff --check` passed.
 - Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
 
 ## QA-2026-11-28-Phenom-Live-Sync
 
-- Live-verified and synced **Phenom** (`4c6e8508-b20a-40da-bf67-96e4841fda20`, `https://careers.phenom.com/global/en/search-results?keywords=Visakhapatnam` — 1 active exact Visakhapatnam role *Technical Support Engineer - IX*, `P-104741`, `Phenom People Pvt Ltd`, 4,028-character cleaned description, excluding non-Vizag and expired roles) with `verified_careers_url`, `is_directory_approved = true`, and `is_active_for_scrape = true` in Supabase via two-step PATCH and verified anon REST visibility.
+- Live-verified and synced **Phenom** (`4c6e8508-b20a-40da-bf67-96e4841fda20`, `https://careers.phenom.com/global/en/search-results?keywords=Visakhapatnam` ΓÇö 1 active exact Visakhapatnam role *Technical Support Engineer - IX*, `P-104741`, `Phenom People Pvt Ltd`, 4,028-character cleaned description, excluding non-Vizag and expired roles) with `verified_careers_url`, `is_directory_approved = true`, and `is_active_for_scrape = true` in Supabase via two-step PATCH and verified anon REST visibility.
 - Inspected 9 additional unapproved companies and kept them unapproved (no durable, verified server-fetchable Vizag vacancy feed): DBS Bank (Workday `Vizag` returned `total: 4` then HTTP 429 rate-limit on detail checks), Cyient (Zwayam: 247 jobs, 0 Vizag), Sutherland (Shazamme: 431 jobs, 0 Vizag), Cactus Communications (Jibe: 0 Vizag), Infinx (JazzHR: 12 jobs, 0 Vizag), 3i Infotech & Larsen & Toubro (PeopleStrong SPA/Incapsula), Airtel (`careersapi.airtel.com` auth-gated / Darwinbox 403), Laurus Labs (404 on `/careers`).
 - Added native Phenom extractor support in [`supabase/functions/fetch-external-jobs/company-careers.ts`](file:///d:/School%20Project/VIzagJobs/supabase/functions/fetch-external-jobs/company-careers.ts), unit test in [`tests/company-career-fetch.test.mjs`](file:///d:/School%20Project/VIzagJobs/tests/company-career-fetch.test.mjs), defaults in [`src/services/adminCompanies.js`](file:///d:/School%20Project/VIzagJobs/src/services/adminCompanies.js) and [`scripts/lib/curated-companies.mjs`](file:///d:/School%20Project/VIzagJobs/scripts/lib/curated-companies.mjs), migration [`supabase/migrations/20261128082000_verified_phenom_vizag_careers.sql`](file:///d:/School%20Project/VIzagJobs/supabase/migrations/20261128082000_verified_phenom_vizag_careers.sql), and QA evidence in [`docs/qa/2026-11-01/company-career-verification.md`](file:///d:/School%20Project/VIzagJobs/docs/qa/2026-11-01/company-career-verification.md).
 - Verification: `node --test tests/company-career-fetch.test.mjs` (66 passed, 0 failed) and `git diff --check` passed.
@@ -2125,19 +2125,19 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
 ## QA-2026-11-29-Strict-Vizag-Portals-Batch-Sync
 
 - Live-verified and synced 6 strict Vizag-filtered career portals to Supabase (`is_directory_approved = true`, `is_active_for_scrape = true`, `verified_careers_url` set):
-  - **Credit Saison India** (`https://saison.wd102.myworkdayjobs.com/Credit_Saison_India?q=Visakhapatnam` — 3 active Vizag roles)
-  - **DMart - Avenue Supermarts Ltd** (`https://careers.dmartindia.com/ASL/search/?q=&locationsearch=Visakhapatnam` — 1 active Vizag role)
-  - **Dr. Reddy's Laboratories** (`https://careers.smartrecruiters.com/DrReddysLaboratoriesLimited?search=Visakhapatnam` — 16 active Vizag roles)
-  - **Rotork** (`https://careers.smartrecruiters.com/Rotork1?search=Visakhapatnam` — 1 active Vizag role)
-  - **Radisson Hotel Group** (`https://careers.smartrecruiters.com/RHG?search=Visakhapatnam` — 3 active Vizag roles)
-  - **H&M** (`https://careers.smartrecruiters.com/HMGroup?search=Vishakhapatnam` — 2 active Vizag roles)
+  - **Credit Saison India** (`https://saison.wd102.myworkdayjobs.com/Credit_Saison_India?q=Visakhapatnam` ΓÇö 3 active Vizag roles)
+  - **DMart - Avenue Supermarts Ltd** (`https://careers.dmartindia.com/ASL/search/?q=&locationsearch=Visakhapatnam` ΓÇö 1 active Vizag role)
+  - **Dr. Reddy's Laboratories** (`https://careers.smartrecruiters.com/DrReddysLaboratoriesLimited?search=Visakhapatnam` ΓÇö 16 active Vizag roles)
+  - **Rotork** (`https://careers.smartrecruiters.com/Rotork1?search=Visakhapatnam` ΓÇö 1 active Vizag role)
+  - **Radisson Hotel Group** (`https://careers.smartrecruiters.com/RHG?search=Visakhapatnam` ΓÇö 3 active Vizag roles)
+  - **H&M** (`https://careers.smartrecruiters.com/HMGroup?search=Vishakhapatnam` ΓÇö 2 active Vizag roles)
 - Left **Varex Imaging** unapproved in DB for now due to Workday HTTP 429 rate-limit during live verification.
 - Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
 
 ## QA-2026-11-30-Siemens-Live-Sync
 
 - Inspected 10 unapproved companies from Supabase (prioritizing IT & Software and major Vizag employers):
-  - **Verified & approved**: **Siemens** (`377a6639-aee6-4a38-95f0-a96fd23e06d1`, `https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Visakhapatnam?listFilterMode=1` — 5 active exact Visakhapatnam roles posted `24-Nov-2026`: *Disponent – Maintenance Planner* `530380`, *Quality Manager* `530379`, *System Engineer (Trouble Shooter/ Component Specialist)* `530381`, *Production Manager (Shift-In charge)* `530383`, *Logistic Supervisor* `530382`; `Siemens Limited`, 3,475–5,586-character cleaned descriptions, excluding non-Vizag roles). Synced via two-step PATCH (`verified_careers_url`, `is_directory_approved = true`, `is_active_for_scrape = true`) and verified anon REST visibility (`count=1`, `approved=True`, `match=True`).
+  - **Verified & approved**: **Siemens** (`377a6639-aee6-4a38-95f0-a96fd23e06d1`, `https://jobs.siemens.com/en_US/externaljobs/SearchJobs/Visakhapatnam?listFilterMode=1` ΓÇö 5 active exact Visakhapatnam roles posted `24-Nov-2026`: *Disponent ΓÇô Maintenance Planner* `530380`, *Quality Manager* `530379`, *System Engineer (Trouble Shooter/ Component Specialist)* `530381`, *Production Manager (Shift-In charge)* `530383`, *Logistic Supervisor* `530382`; `Siemens Limited`, 3,475ΓÇô5,586-character cleaned descriptions, excluding non-Vizag roles). Synced via two-step PATCH (`verified_careers_url`, `is_directory_approved = true`, `is_active_for_scrape = true`) and verified anon REST visibility (`count=1`, `approved=True`, `match=True`).
   - **Inspected and kept unapproved (no durable, verified active server-fetchable Vizag vacancy feed)**:
     - **DBS Bank**: Workday `dbs.wd3.myworkdayjobs.com/DBS_Careers` (`searchText: "Vizag"`) returned 4 roles in `MVP Colony, Vizag` on initial request, then hit Cloudflare HTTP 429 rate-limit (`cf-mitigated: challenge`) on repeat checks.
     - **Inspiredge IT Solutions**: Stored DB URL (`www.inspiredgeitsolutions.com/careers`) failed DNS; real site (`inspiredgeit.com/jobs/?selected_location=visakhapatnam`) exposes 15 Visakhapatnam listings on WordPress Simple Job Board, all marked `Posted 3 years ago` (stale feed; `inspiredge.kekahire.com` failed DNS).
@@ -2155,7 +2155,7 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
 ## QA-2026-12-03-Shvintech-Live-Sync
 
 - Inspected 10 unapproved companies from Supabase (prioritizing IT & Software and major Vizag employers):
-  - **Verified & approved**: **Shvintech India** (`54242be9-8056-43ce-8bbc-5ec2b42bc2df`, `https://shvintech.com/careers/` — 1 exact Visakhapatnam role *Java Full-Stack Developer - Fresher*, `id=6716`, `Vizag – Work From Office`, `Engineering`, `Full-Time`, `Fresher`, 14 skills, 965-character description/responsibilities/requirements, excluding 8 Hyderabad roles). Synced via two-step PATCH (`verified_careers_url`, `is_directory_approved = true`, `is_active_for_scrape = true`) and verified anon REST visibility (`count=1`, `approved=True`, `match=True`, `active=True`).
+  - **Verified & approved**: **Shvintech India** (`54242be9-8056-43ce-8bbc-5ec2b42bc2df`, `https://shvintech.com/careers/` ΓÇö 1 exact Visakhapatnam role *Java Full-Stack Developer - Fresher*, `id=6716`, `Vizag ΓÇô Work From Office`, `Engineering`, `Full-Time`, `Fresher`, 14 skills, 965-character description/responsibilities/requirements, excluding 8 Hyderabad roles). Synced via two-step PATCH (`verified_careers_url`, `is_directory_approved = true`, `is_active_for_scrape = true`) and verified anon REST visibility (`count=1`, `approved=True`, `match=True`, `active=True`).
   - **Inspected and kept unapproved (no durable, verified active server-fetchable Vizag vacancy feed)**:
     - **Kairos Technologies**: `https://kairostech.com/current-openings/` lists 18 live roles (Irving TX, U.S.A., Hyderabad); `?location=Visakhapatnam` returned 0 jobs.
     - **Winspire Tech**: `https://winspiretech.co/careers/` embeds Bandyl iframe (`bandyl.com/api/iframe`) with workspace API only; `www.winspiretech.com` failed fetch.
@@ -2170,4 +2170,20 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
 - Verification: `node --test tests/company-career-fetch.test.mjs` (68 passed, 0 failed) and `git diff --check` passed.
 - Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
 
+## QA-2026-12-04-Hippo-Cloud-Live-Sync
 
+- Inspected 10 unapproved companies from Supabase (prioritizing IT & Software and major Vizag employers):
+  - **Verified & approved**: **Hippo Cloud Technologies** (`9d25b1d5-a347-46ec-beb7-6f0942261c06`, `https://www.hippoclouds.com/careers` â€” 2 active exact-Visakhapatnam roles published `2026-12-03`: *Customer Care Executive* `HC-JOB-2026-4344`, `IT`, `Full-Time`, `On-site`, `Fresher`, `â‚¹10,000 - â‚¹15,000`, `https://www.hippoclouds.com/careers/customer-care-executive-4344`; and *Business Development Manager (BDM)* `HC-JOB-2026-7713`, `Marketing`, `Full-Time`, `On-site`, `1-4 years`, `https://www.hippoclouds.com/careers/business-development-manager-bdm-7713`; excluding non-Vizag, closed, and expired roles). Synced via two-step PATCH (`verified_careers_url`, `is_directory_approved = true`, `is_active_for_scrape = true`) and verified anon REST visibility (`approved=True`, `active=True`, `verified_careers_url=https://www.hippoclouds.com/careers`).
+  - **Inspected and kept unapproved (no durable, active, public server-fetchable Vizag vacancy feed)**:
+    - **CES**: `https://cesltd.com/jobs/` (`awsm-job-listings` / `admin-ajax.php` `job-location=161`) returned 1 Vizag listing (*Oracle Cloud Finance Functional Lead*), but its `datePosted` is `2025-07-31T14:06:12+00:00` (>16 months old, stale).
+    - **EPSoft Technologies**: `https://www.epsoftinc.com/career/` embeds Zoho Recruit (`epsoftinc.zohorecruit.in`), which returns `"epsoftinc.zohorecruit.in does not exist."`.
+    - **Spotmies Llp**: `https://www.spotmies.com/careers` shows `Open Positions: Showing 0 of 0 roles`.
+    - **Tanasvi Technologies**: `https://www.tanasvi.com` (`/careers` and `/career`) serves a generic fallback without job listings.
+    - **Millennium Software Solutions**: `https://millenniumsoftsol.com/careers` returned HTTP 404; homepage exposes no public vacancy feed.
+    - **Mahathi Software**: `https://www.mahathi.com/careers` returned HTTP 404; homepage exposes no public vacancy feed.
+    - **GRUNDFOS**: Official SuccessFactors portal (`https://jobs.grundfos.com/search/?q=&locationsearch=Visakhapatnam`) returned HTTP 200 with 0 active Visakhapatnam/Vizag rows.
+    - **Bajaj Finserv**: `https://www.bajajfinserv.in/careers` redirects to homepage without a job feed; `https://www.bajajfinservmarkets.in/careers` links to Darwinbox (`hrisbdirect.darwinbox.in`), whose `allJobs` API returned HTTP 403 Cloudflare challenge.
+    - **Sodexo**: `https://accesshr.in.sodexo.com/backend/api/jobs/get_ijp_mrfs_associate?state=2&limit=500` exposes internal/referral IJP listings (`is_ijp: "Yes"`) with `.docx` JD attachments, 11â€“51 char `short_desc`, and Kirandul (CG) sites mislabelled as `VISAKHAPATNAM`, with no strict Vizag-filtered external public URL.
+- Added native Hippo Cloud Technologies extractor in [`supabase/functions/fetch-external-jobs/company-careers.ts`](file:///d:/School%20Project/VIzagJobs/supabase/functions/fetch-external-jobs/company-careers.ts), unit test in [`tests/company-career-fetch.test.mjs`](file:///d:/School%20Project/VIzagJobs/tests/company-career-fetch.test.mjs), defaults in [`src/services/adminCompanies.js`](file:///d:/School%20Project/VIzagJobs/src/services/adminCompanies.js) and [`scripts/lib/curated-companies.mjs`](file:///d:/School%20Project/VIzagJobs/scripts/lib/curated-companies.mjs), migration [`supabase/migrations/20261204024545_verified_hippo_cloud_vizag_careers.sql`](file:///d:/School%20Project/VIzagJobs/supabase/migrations/20261204024545_verified_hippo_cloud_vizag_careers.sql), and QA evidence in [`docs/qa/2026-11-01/company-career-verification.md`](file:///d:/School%20Project/VIzagJobs/docs/qa/2026-11-01/company-career-verification.md).
+- Verification: `node --test tests/company-career-fetch.test.mjs` (72 passed, 0 failed) and `git diff --check` passed.
+- Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.

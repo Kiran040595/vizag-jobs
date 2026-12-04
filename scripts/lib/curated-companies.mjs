@@ -339,6 +339,18 @@ export const CURATED_COMPANIES = {
     category: 'IT & Software',
     is_active_for_scrape: true,
   },
+  'Hippo Cloud Technologies': {
+    website: 'https://www.hippoclouds.com',
+    careers_url: 'https://www.hippoclouds.com/careers',
+    category: 'IT & Software',
+    is_active_for_scrape: true,
+  },
+  'Hippocloud': {
+    website: 'https://www.hippoclouds.com',
+    careers_url: 'https://www.hippoclouds.com/careers',
+    category: 'IT & Software',
+    is_active_for_scrape: true,
+  },
   'Cloudxtreme': {
     website: 'https://cloudxtreme.com',
     careers_url: 'https://cloudxtreme.com/join-us/',

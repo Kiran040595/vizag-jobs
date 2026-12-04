@@ -262,6 +262,16 @@ export const KNOWN_COMPANY_DEFAULTS = {
     careers_url: 'https://shvintech.com/careers/',
     category: 'IT & Software',
   },
+  'Hippo Cloud Technologies': {
+    website: 'https://www.hippoclouds.com',
+    careers_url: 'https://www.hippoclouds.com/careers',
+    category: 'IT & Software',
+  },
+  'Hippocloud': {
+    website: 'https://www.hippoclouds.com',
+    careers_url: 'https://www.hippoclouds.com/careers',
+    category: 'IT & Software',
+  },
   'Cloudxtreme': {
     website: 'https://cloudxtreme.com',
     careers_url: 'https://cloudxtreme.com/join-us/',
