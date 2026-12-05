@@ -82,6 +82,7 @@ export const VERIFIED_VIZAG_PORTALS: Record<string, string> = {
   'hippo cloud': 'https://www.hippoclouds.com/careers',
   hippocloud: 'https://www.hippoclouds.com/careers',
   hippoclouds: 'https://www.hippoclouds.com/careers',
+  swiggy: 'https://careers.smartrecruiters.com/SWIGGY?search=Visakhapatnam',
 };
 
 function decodeHtmlEntities(text: string): string {
@@ -465,7 +466,8 @@ export async function scrapeVerifiedVizagPortal(url: string, company: string) {
   const siemens = host === 'jobs.siemens.com' && parsedUrl.pathname === '/en_US/externaljobs/SearchJobs/Visakhapatnam';
   const shvintech = ['shvintech.com', 'www.shvintech.com'].includes(host) && /^\/careers\/?$/i.test(parsedUrl.pathname);
   const hippoCloud = ['hippoclouds.com', 'www.hippoclouds.com'].includes(host) && /^\/careers\/?$/i.test(parsedUrl.pathname);
-  if (!successFactors && !wns && !fluentgrid && !idfc && !phenom && !marriott && !accor && !amazon && !hm && !celestinfo && !xtglobal && !sailsSoftware && !miracle && !innocito && !paytm && !radisson && !wipro && !concentrix && !cushman && !creditSaison && !growww && !dmart && !drReddy && !medfar && !rotork && !varex && !inventrax && !sriTech && !infinite && !pblTransport && !siemens && !shvintech && !hippoCloud) return null;
+  const swiggy = host === 'careers.smartrecruiters.com' && parsedUrl.pathname === '/SWIGGY' && parsedUrl.searchParams.get('search') === 'Visakhapatnam';
+  if (!successFactors && !wns && !fluentgrid && !idfc && !phenom && !marriott && !accor && !amazon && !hm && !celestinfo && !xtglobal && !sailsSoftware && !miracle && !innocito && !paytm && !radisson && !wipro && !concentrix && !cushman && !creditSaison && !growww && !dmart && !drReddy && !medfar && !rotork && !varex && !inventrax && !sriTech && !infinite && !pblTransport && !siemens && !shvintech && !hippoCloud && !swiggy) return null;
   if (siemens) {
     const listing = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
@@ -751,8 +753,8 @@ export async function scrapeVerifiedVizagPortal(url: string, company: string) {
     }))).filter((job): job is ExtractedCompanyCareerJob => job !== null);
     return { content: JSON.stringify({ jobs }), structuredJobs: jobs, count: jobs.length, resolvedUrl: url, source: 'direct_portal' as const };
   }
-  if (drReddy || medfar || rotork) {
-    const employer = rotork ? 'Rotork1' : medfar ? 'Medfar' : 'DrReddysLaboratoriesLimited';
+  if (drReddy || medfar || rotork || swiggy) {
+    const employer = swiggy ? 'SWIGGY' : rotork ? 'Rotork1' : medfar ? 'Medfar' : 'DrReddysLaboratoriesLimited';
     const search = await fetch(`https://api.smartrecruiters.com/v1/companies/${employer}/postings?q=Visakhapatnam&limit=100`, { signal: AbortSignal.timeout(20000) });
     if (!search.ok) throw new Error(`Official careers API returned ${search.status}`);
     const payload = await search.json();
@@ -772,7 +774,24 @@ export async function scrapeVerifiedVizagPortal(url: string, company: string) {
           if (!/^\d+$/.test(String(posting.id || '')) || !applyUrl.startsWith(`https://jobs.smartrecruiters.com/${employer}/${posting.id}-`)) return null;
           const description = Object.values(posting.jobAd?.sections || {}).map((section) => htmlToCleanMarkdown((section as { text?: string }).text || '', url)).join('\n\n');
           if (!posting.name || description.length < 80) return null;
-          return { title: String(posting.name), company, location: 'Visakhapatnam, Andhra Pradesh, India', description, apply_link: applyUrl } as ExtractedCompanyCareerJob;
+          const releasedMs = posting.releasedDate ? Date.parse(String(posting.releasedDate)) : NaN;
+          const posted_at = Number.isFinite(releasedMs) ? new Date(releasedMs).toISOString() : undefined;
+          const category = String(posting.function?.label || posting.department?.label || '').trim() || undefined;
+          const rawJobType = String(posting.typeOfEmployment?.label || '').trim();
+          const job_type = rawJobType ? (/full[- ]?time/i.test(rawJobType) ? 'Full-Time' : rawJobType) : undefined;
+          const rawExp = String(posting.experienceLevel?.label || '').trim();
+          const experience = rawExp && !/^not applicable$/i.test(rawExp) ? rawExp : undefined;
+          return {
+            title: String(posting.name),
+            company,
+            location: 'Visakhapatnam, Andhra Pradesh, India',
+            ...(category ? { category } : {}),
+            ...(job_type ? { job_type } : {}),
+            ...(experience ? { experience } : {}),
+            ...(posted_at ? { posted_at } : {}),
+            description,
+            apply_link: applyUrl,
+          } as ExtractedCompanyCareerJob;
         } catch { return null; }
       }));
       jobs.push(...batch.filter((job): job is ExtractedCompanyCareerJob => job !== null));
@@ -1783,6 +1802,14 @@ export function resolveCanonicalCareerPortalUrl(rawUrl: string, companyName = ''
     lowerUrl.includes('hippocloudtechnologies.com')
   ) {
     return VERIFIED_VIZAG_PORTALS['hippo cloud technologies'];
+  }
+
+  if (
+    lowerName === 'swiggy' ||
+    lowerUrl.includes('careers.swiggy.in') ||
+    lowerUrl.includes('smartrecruiters.com/swiggy')
+  ) {
+    return VERIFIED_VIZAG_PORTALS.swiggy;
   }
 
   return trimmed;

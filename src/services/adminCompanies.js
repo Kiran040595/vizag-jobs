@@ -666,7 +666,7 @@ export const KNOWN_COMPANY_DEFAULTS = {
   },
   'Swiggy': {
     website: 'https://www.swiggy.com',
-    careers_url: 'https://careers.swiggy.in/',
+    careers_url: 'https://careers.smartrecruiters.com/SWIGGY?search=Visakhapatnam',
     category: 'Hospitality & Retail',
   },
   'Armani Exchange': {

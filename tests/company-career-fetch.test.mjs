@@ -1998,3 +1998,69 @@ test('Hippo Cloud Technologies Next.js RSC portal retains active Visakhapatnam r
     globalThis.fetch = originalFetch;
   }
 });
+
+test('Swiggy official SmartRecruiters feed retains active exact-city Visakhapatnam roles and excludes non-Vizag or foreign postings', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const value = String(url);
+    assert.match(value, /api\.smartrecruiters\.com\/v1\/companies\/SWIGGY\/postings/);
+    if (value.includes('/postings?q=')) {
+      return Response.json({
+        content: [
+          { id: '6000000001589001', location: { city: 'Visakhapatnam', country: 'in' } },
+          { id: '6000000001589002', location: { city: 'Bengaluru', country: 'in' } },
+          { id: '6000000001589003', location: { city: 'Visakhapatnam', country: 'in' } },
+        ],
+      });
+    }
+    if (value.endsWith('/6000000001589003')) {
+      return Response.json({
+        id: '6000000001589003',
+        name: 'Foreign Employer Role',
+        company: { identifier: 'OTHER' },
+        location: { city: 'Visakhapatnam', country: 'in' },
+        postingUrl: 'https://jobs.smartrecruiters.com/OTHER/6000000001589003-foreign',
+        jobAd: { sections: { jobDescription: { text: '<p>Should be rejected because employer identifier does not match SWIGGY.</p>' } } },
+      });
+    }
+    return Response.json({
+      id: '6000000001589001',
+      name: 'Growth Manager I',
+      company: { identifier: 'SWIGGY' },
+      location: { city: 'Visakhapatnam', country: 'in' },
+      releasedDate: '2026-11-18T13:00:23.093Z',
+      typeOfEmployment: { id: 'permanent', label: 'Full-time' },
+      experienceLevel: { id: 'mid_senior_level', label: 'Mid-Senior level' },
+      function: { id: 'sales', label: 'Sales' },
+      postingUrl: 'https://jobs.smartrecruiters.com/SWIGGY/6000000001589001-growth-manager-i',
+      jobAd: {
+        sections: {
+          jobDescription: {
+            text: '<p>Manage city restaurant growth, drive key account acquisitions, coordinate marketplace operations, and expand Swiggy business in Visakhapatnam.</p>',
+          },
+        },
+      },
+    });
+  };
+  try {
+    assert.equal(
+      resolveCanonicalCareerPortalUrl('https://careers.swiggy.in/', 'Swiggy'),
+      VERIFIED_VIZAG_PORTALS.swiggy,
+    );
+    const result = await scrapeVerifiedVizagPortal(VERIFIED_VIZAG_PORTALS.swiggy, 'Swiggy');
+    assert.equal(result.count, 1);
+    assert.equal(result.structuredJobs[0].title, 'Growth Manager I');
+    assert.equal(result.structuredJobs[0].location, 'Visakhapatnam, Andhra Pradesh, India');
+    assert.equal(result.structuredJobs[0].category, 'Sales');
+    assert.equal(result.structuredJobs[0].job_type, 'Full-Time');
+    assert.equal(result.structuredJobs[0].experience, 'Mid-Senior level');
+    assert.equal(result.structuredJobs[0].posted_at, '2026-11-18T13:00:23.093Z');
+    assert.equal(
+      result.structuredJobs[0].apply_link,
+      'https://jobs.smartrecruiters.com/SWIGGY/6000000001589001-growth-manager-i',
+    );
+    assert.match(result.structuredJobs[0].description, /Manage city restaurant growth/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

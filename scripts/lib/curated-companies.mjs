@@ -843,8 +843,8 @@ export const CURATED_COMPANIES = {
   },
   'Swiggy': {
     website: 'https://www.swiggy.com',
-    careers_url: 'https://careers.swiggy.in/',
-    category: 'Sales & Marketing',
+    careers_url: 'https://careers.smartrecruiters.com/SWIGGY?search=Visakhapatnam',
+    category: 'Hospitality & Retail',
     is_active_for_scrape: true,
   },
   'Armani Exchange': {
