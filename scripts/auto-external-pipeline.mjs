@@ -20,6 +20,7 @@ import {
   shouldSkipJob,
 } from './lib/pipeline-publish.mjs';
 import { sendAutomationSummaryEmail } from './lib/pipeline-email.mjs';
+import { getAutomationPublishStatus } from '../src/lib/automationChannels.js';
 import { recoverPublishableFieldsFromOriginal } from '../src/lib/jobPublishQuality.js';
 
 const CHANNEL = (process.env.AUTO_FETCH_CHANNEL || process.argv[2] || 'naukri').trim();
@@ -52,6 +53,9 @@ async function main() {
     throw new Error(`Invalid AUTO_FETCH_CHANNEL: ${CHANNEL}. Use naukri, linkedin_jobs, or linkedin_posts.`);
   }
 
+  const targetStatus = getAutomationPublishStatus(CHANNEL);
+  const savesAsPending = targetStatus === 'pending';
+
   const fetchOptions =
     CHANNEL === 'linkedin_posts'
       ? {
@@ -74,6 +78,7 @@ async function main() {
       seoOk: 0,
       seoFailed: 0,
       published: 0,
+      savedPending: 0,
       skippedPostSeo: 0,
       publishFailed: 0,
     },
@@ -84,7 +89,7 @@ async function main() {
     report.jobs.push(entry);
   };
 
-  log(`Starting ${CHANNEL_LABELS[CHANNEL]} pipeline`);
+  log(`Starting ${CHANNEL_LABELS[CHANNEL]} pipeline (target status: ${targetStatus})`);
 
   const existing = await fetchExistingJobKeys();
   const { jobs: fetchedJobs, apifyRunId } = await fetchJobsForChannel(CHANNEL, fetchOptions);
@@ -117,7 +122,9 @@ async function main() {
   }
 
   report.stats.queued = queue.length;
-  log(`${queue.length} job(s) queued for SEO + publish.`);
+  log(
+    `${queue.length} job(s) queued for SEO + ${savesAsPending ? 'pending admin approval' : 'publish'}.`,
+  );
 
   for (let index = 0; index < queue.length; index += 1) {
     const job = queue[index];
@@ -150,19 +157,31 @@ async function main() {
     }
 
     try {
-      const saved = await publishJob(optimized, 'published');
-      report.stats.published += 1;
+      const saved = await publishJob(optimized, targetStatus);
       const slug = saved?.slug || optimized.slug;
       if (slug) existing.slugs.add(String(slug).toLowerCase());
       const applyLink = saved?.apply_link || optimized.apply_link;
       if (applyLink) existing.applyLinks.add(String(applyLink).toLowerCase());
-      record(buildEntry(optimized, 'published', { publishedSlug: slug, reason: 'Published to database' }));
-      log(`Published: ${label}`);
+
+      if (savesAsPending) {
+        report.stats.savedPending += 1;
+        record(
+          buildEntry(optimized, 'pending_review', {
+            publishedSlug: slug,
+            reason: 'Saved as pending for admin approval',
+          }),
+        );
+        log(`Saved pending (admin approval): ${label}`);
+      } else {
+        report.stats.published += 1;
+        record(buildEntry(optimized, 'published', { publishedSlug: slug, reason: 'Published to database' }));
+        log(`Published: ${label}`);
+      }
     } catch (error) {
       report.stats.publishFailed += 1;
       const message = error instanceof Error ? error.message : String(error);
       record(buildEntry(optimized, 'publish_failed', { error: message, reason: 'Database insert failed' }));
-      log(`Publish failed: ${message}`);
+      log(`${savesAsPending ? 'Save pending' : 'Publish'} failed: ${message}`);
     }
   }
 
@@ -187,7 +206,11 @@ async function main() {
     }
   }
 
-  log(`Done — published ${report.stats.published} / fetched ${report.stats.fetched}`);
+  log(
+    savesAsPending
+      ? `Done — saved ${report.stats.savedPending} pending for admin approval / fetched ${report.stats.fetched}`
+      : `Done — published ${report.stats.published} / fetched ${report.stats.fetched}`,
+  );
 
   if (report.stats.seoFailed > 0 || report.stats.publishFailed > 0) {
     process.exitCode = 1;

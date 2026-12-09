@@ -132,6 +132,11 @@ export default function NaukriAutomationReportPanel({
         <span className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-cyan-900">
           Queued: {report.stats?.queued ?? 0}
         </span>
+        {(byStatus.pending_review ?? 0) > 0 ? (
+          <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-blue-900">
+            Pending approval: {byStatus.pending_review}
+          </span>
+        ) : null}
         <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-900">
           Published: {byStatus.published ?? 0}
         </span>

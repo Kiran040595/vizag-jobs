@@ -1,5 +1,20 @@
 # Screen, functionality and mobile UI tracker
 
+## QA-2026-12-09-LinkedIn-Jobs-Require-Admin-Approval
+
+- Scope: S033 `/admin/fetch` (`src/pages/AdminExternalFetchPage.jsx`, `src/components/admin/PendingExternalJobsPanel.jsx`, `src/components/admin/ExternalSourceAutomationActions.jsx`, `src/components/admin/NaukriAutomationReportPanel.jsx`), S031/S032 `/admin/admin-jobs` (`src/pages/AdminJobsPage.jsx`), `/job/:slug` (`src/components/admin/AdminJobActionsBar.jsx`), `src/lib/automationChannels.js`, `src/lib/externalFetchAutomation.js`, `src/lib/pendingLinkedInJobs.js`, `src/lib/naukriAutomationReport.js`, `src/services/adminJobs.js`, `scripts/auto-external-pipeline.mjs`, `scripts/lib/pipeline-publish.mjs`, `supabase/functions/_shared/automation-email.ts`, `supabase/migrations/20261209174526_linkedin_jobs_require_admin_approval.sql`, `tests/linkedin-admin-approval.test.mjs`.
+- Changes delivered:
+  - Stopped auto-publishing LinkedIn Jobs and LinkedIn Posts (`linkedin_jobs`, `linkedin_posts`) directly to the public website in both CLI (`scripts/auto-external-pipeline.mjs`) and browser (`src/lib/externalFetchAutomation.js`) automation pipelines via `getAutomationPublishStatus(channel)` (`'pending'` for LinkedIn channels, `'published'` for `naukri`).
+  - Applied migration `20261209174526_linkedin_jobs_require_admin_approval.sql` on linked project `fbyyfyhdglcpkhxskffj`: moved all `510` live (<=30d) unreviewed LinkedIn jobs/posts from `published` to `pending` (visible only to Admin via RLS) and archived `1,106` expired (>30d) unreviewed LinkedIn rows, bringing `public.query_public_jobs(p_source => 'linkedin')` down to `0` public listings.
+  - Added `PendingExternalJobsPanel` on `/admin/fetch` (`#pending-linkedin`) with `All LinkedIn` / `LinkedIn Jobs` / `LinkedIn Posts` filters, search, pagination, expandable details, `Preview`, `Edit`, `Source link`, individual and bulk `Approve & publish` (`approveAdminJob` / `approveAdminJobsBulk`), and `Archive` (`archiveAdminJobsBulk`).
+  - Updated `AdminJobActionsBar` so previewed `pending` jobs show `Approve & Publish` (`approveAdminJob`), updated `upgradeThirdPartyJobToDirect` to publish if an official verified company career portal upgrades a pending LinkedIn duplicate, and updated automation reports & email summaries to report `pending_review` / `savedPending`.
+- Verification:
+  - `node --test tests/linkedin-admin-approval.test.mjs tests/job-source-filter.test.mjs tests/job-publish-notify.test.mjs tests/company-career-fetch.test.mjs`: `83/83` passed (`0` failures).
+  - `npx eslint` on all created/modified `src/` and `tests/` files and `npx eslint --no-ignore` on modified `scripts/` files: `0` errors, `0` warnings.
+  - `npx vite build`: compiled cleanly (`dist/` built in `10.27s`).
+  - Live database verification via `supabase db query --linked`: verified `510` LinkedIn rows in `pending`, `2,795` in `archived`, `13` in `draft`, `0` in `published`, and `public.query_public_jobs(p_source => 'linkedin')->'total'` = `0`.
+  - Authenticated browser E2E & mobile viewport verification for `S033` `#pending-linkedin` remains pending (`S033` remains `In progress`).
+
 ## QA-2026-12-04-Founder-LinkedIn-Profile-Links
 
 - Scope: Global footer (`src/components/Footer.jsx`), Home CTA (`src/components/CTASection.jsx`), `/about` (`src/pages/AboutPage.jsx`), `/contact` (`src/pages/ContactPage.jsx`), `src/lib/siteLegal.js`, `src/components/LinkedInIcon.jsx`.

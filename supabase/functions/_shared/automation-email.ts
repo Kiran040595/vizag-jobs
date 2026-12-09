@@ -1,5 +1,6 @@
 const STATUS_LABELS: Record<string, string> = {
   published: 'Published',
+  pending_review: 'Pending admin approval',
   seo_failed: 'SEO failed',
   publish_failed: 'Publish failed',
   skipped_pre_seo: 'Skipped (before SEO)',
@@ -40,19 +41,32 @@ export function buildAutomationSummaryEmail(
   options: { siteName?: string; adminUrl?: string } = {},
 ) {
   const siteName = options.siteName || 'Vizag Jobs';
-  const adminUrl = options.adminUrl || 'https://jobsinvizag.in/admin/fetch';
   const stats = report?.stats || {};
   const jobs = Array.isArray(report?.jobs) ? report.jobs : [];
+  const savedPending = stats.savedPending ?? 0;
+  const published = stats.published ?? 0;
+  const defaultAdminUrl =
+    savedPending > 0
+      ? 'https://jobsinvizag.in/admin/fetch#pending-linkedin'
+      : 'https://jobsinvizag.in/admin/fetch';
+  const adminUrl = options.adminUrl || defaultAdminUrl;
   const startedAt = report?.startedAt ? new Date(report.startedAt) : new Date();
   const finishedAt = report?.finishedAt ? new Date(report.finishedAt) : new Date();
 
   const channelLabel = report?.channelLabel || report?.channel || 'Naukri';
-  const subject = `${channelLabel} automation: ${stats.published ?? 0} published / ${stats.fetched ?? jobs.length} fetched — ${startedAt.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}`;
+  const outcomeSummary =
+    savedPending > 0 && published === 0
+      ? `${savedPending} pending approval`
+      : savedPending > 0
+        ? `${published} published, ${savedPending} pending`
+        : `${published} published`;
+  const subject = `${channelLabel} automation: ${outcomeSummary} / ${stats.fetched ?? jobs.length} fetched — ${startedAt.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}`;
 
   const summaryLines = [
     `Fetched: ${stats.fetched ?? jobs.length}`,
     `Queued: ${stats.queued ?? 0}`,
-    `Published: ${stats.published ?? 0}`,
+    ...(savedPending > 0 ? [`Pending admin approval: ${savedPending}`] : []),
+    ...(published > 0 || savedPending === 0 ? [`Published: ${published}`] : []),
     `Skipped (pre-SEO): ${stats.skippedPreSeo ?? 0}`,
     `Skipped (batch duplicate): ${stats.skippedBatchDuplicate ?? 0}`,
     `Skipped (post-SEO): ${stats.skippedPostSeo ?? 0}`,
@@ -137,7 +151,7 @@ export function buildAutomationSummaryEmail(
         </tbody>
       </table>
       <p style="margin:24px 0 0;font-size:13px;">
-        <a href="${escapeHtml(adminUrl)}" style="color:#0891b2;font-weight:600;">Open admin fetch page</a>
+        <a href="${escapeHtml(adminUrl)}" style="color:#0891b2;font-weight:600;">${savedPending > 0 ? 'Review &amp; approve pending LinkedIn jobs' : 'Open admin fetch page'}</a>
       </p>
     </div>
   </div>

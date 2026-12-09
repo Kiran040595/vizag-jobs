@@ -568,9 +568,8 @@ export default function AdminJobsPage({ scope = 'employer' }) {
             <h2 className="mt-2 text-2xl font-black text-slate-950">
               {isAdminScope ? 'Admin jobs' : 'Employer submissions'}
             </h2>
-            {!isAdminScope && pendingCount > 0 ? (
-              <p className="mt-2 text-sm font-medium text-blue-700">{pendingCount} pending employer submission(s)</p>
-            ) : null}
+            {!isAdminScope && pendingCount > 0 ? <p className="mt-2 text-sm font-medium text-blue-700">{pendingCount} pending employer submission(s)</p> : null}
+            {isAdminScope ? <p className="mt-2 text-xs text-slate-600">LinkedIn jobs &amp; posts wait for approval on <Link to="/admin/fetch#pending-linkedin" className="font-semibold text-blue-700 underline hover:text-blue-900">Fetch external jobs → Pending LinkedIn approval</Link>.</p> : null}
           </div>
           <div className="flex w-full max-w-lg flex-col gap-2 sm:flex-row">
             <select

@@ -7,7 +7,7 @@ import {
   seoOptimizeExternalJob,
   startNaukriApifyFetch,
 } from '../services/externalJobFetch';
-import { getAutomationChannelMeta } from './automationChannels';
+import { getAutomationChannelMeta, getAutomationPublishStatus } from './automationChannels';
 import { geminiKeyFieldsFromSeoResponse } from './formatGeminiKeyUsage';
 import {
   getJobPublishBlockReason,
@@ -259,7 +259,8 @@ async function fetchChannelJobs(accessToken, channel, fetchOptions, callbacks) {
 }
 
 /**
- * Fetch → Make SEO (gaps) → publish for naukri, linkedin_jobs, or linkedin_posts.
+ * Fetch → Make SEO (gaps) → save/publish for naukri, linkedin_jobs, or linkedin_posts.
+ * LinkedIn channels save jobs as `pending` until Admin approves them.
  */
 export async function runExternalFetchAutomationPipeline({
   channel = 'naukri',
@@ -278,6 +279,8 @@ export async function runExternalFetchAutomationPipeline({
   collectMaxAttempts = 24,
 }) {
   const channelMeta = getAutomationChannelMeta(channel);
+  const targetStatus = getAutomationPublishStatus(channel);
+  const savesAsPending = targetStatus === 'pending';
   const report = createEmptyAutomationReport(channel, channelMeta.label);
   const slugs = new Set(existingSlugs);
   const applyLinks = new Set(existingApplyLinks);
@@ -344,7 +347,7 @@ export async function runExternalFetchAutomationPipeline({
 
   onProgress?.({
     phase: 'processing',
-    message: `${queue.length} job(s) queued for SEO and publish (${report.stats.skippedPreSeo + report.stats.skippedBatchDuplicate} skipped before queue).`,
+    message: `${queue.length} job(s) queued for SEO and ${savesAsPending ? 'pending admin approval' : 'publish'} (${report.stats.skippedPreSeo + report.stats.skippedBatchDuplicate} skipped before queue).`,
     current: 0,
     total: queue.length,
     stats: report.stats,
@@ -450,7 +453,9 @@ export async function runExternalFetchAutomationPipeline({
 
     onProgress?.({
       phase: 'publishing',
-      message: `Publishing "${job.title}"…`,
+      message: savesAsPending
+        ? `Saving "${job.title}" for admin approval…`
+        : `Publishing "${job.title}"…`,
       current: index + 1,
       total: queue.length,
       jobTitle: job.title,
@@ -460,16 +465,26 @@ export async function runExternalFetchAutomationPipeline({
     });
 
     try {
-      const saved = await createAdminJob(job, 'published');
-      report.stats.published += 1;
+      const saved = await createAdminJob(job, targetStatus);
       if (saved?.slug) slugs.add(String(saved.slug).toLowerCase());
       if (saved?.apply_link) applyLinks.add(String(saved.apply_link).toLowerCase());
-      recordJob(
-        buildJobEntry(job, 'published', {
-          reason: 'Published to database',
-          publishedSlug: saved?.slug || job.slug,
-        }),
-      );
+      if (savesAsPending) {
+        report.stats.savedPending = (report.stats.savedPending || 0) + 1;
+        recordJob(
+          buildJobEntry(job, 'pending_review', {
+            reason: 'Saved as pending for admin approval',
+            publishedSlug: saved?.slug || job.slug,
+          }),
+        );
+      } else {
+        report.stats.published += 1;
+        recordJob(
+          buildJobEntry(job, 'published', {
+            reason: 'Published to database',
+            publishedSlug: saved?.slug || job.slug,
+          }),
+        );
+      }
       onJobPublished?.(saved);
       onJobRemoved?.(job);
     } catch (error) {
@@ -478,7 +493,7 @@ export async function runExternalFetchAutomationPipeline({
       recordJob(buildJobEntry(job, 'publish_failed', { error: message, reason: 'Database insert failed' }));
       onProgress?.({
         phase: 'publishing',
-        message: `Publish failed for "${job.title}": ${message}`,
+        message: `${savesAsPending ? 'Save pending' : 'Publish'} failed for "${job.title}": ${message}`,
         current: index + 1,
         total: queue.length,
         stats: report.stats,
@@ -493,7 +508,9 @@ export async function runExternalFetchAutomationPipeline({
 
   onProgress?.({
     phase: 'done',
-    message: `${channelMeta.label} automation finished. Published ${report.stats.published} of ${report.stats.fetched} fetched (${report.stats.queued} were queued).`,
+    message: savesAsPending
+      ? `${channelMeta.label} automation finished. Saved ${report.stats.savedPending || 0} pending for admin approval out of ${report.stats.fetched} fetched (${report.stats.queued} were queued).`
+      : `${channelMeta.label} automation finished. Published ${report.stats.published} of ${report.stats.fetched} fetched (${report.stats.queued} were queued).`,
     stats: report.stats,
     report,
     channel,

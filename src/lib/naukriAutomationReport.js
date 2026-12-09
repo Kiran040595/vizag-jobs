@@ -1,4 +1,4 @@
-/** @typedef {'published' | 'seo_failed' | 'publish_failed' | 'skipped_pre_seo' | 'skipped_post_seo' | 'skipped_batch_duplicate' | 'cancelled'} NaukriAutomationJobStatus */
+/** @typedef {'published' | 'pending_review' | 'seo_failed' | 'publish_failed' | 'skipped_pre_seo' | 'skipped_post_seo' | 'skipped_batch_duplicate' | 'cancelled'} NaukriAutomationJobStatus */
 
 /**
  * @typedef {Object} NaukriAutomationJobEntry
@@ -44,6 +44,7 @@ export function createEmptyAutomationReport(channel = 'naukri', channelLabel = '
       seoFailed: 0,
       skippedPostSeo: 0,
       published: 0,
+      savedPending: 0,
       publishFailed: 0,
     },
     jobs: [],
@@ -140,6 +141,7 @@ export function clearAutomationReport() {
 
 export const AUTOMATION_STATUS_LABELS = {
   published: { label: 'Published', className: 'bg-emerald-100 text-emerald-900 border-emerald-200' },
+  pending_review: { label: 'Pending admin approval', className: 'bg-blue-100 text-blue-900 border-blue-200' },
   seo_failed: { label: 'SEO failed', className: 'bg-rose-100 text-rose-900 border-rose-200' },
   publish_failed: { label: 'Publish failed', className: 'bg-rose-100 text-rose-900 border-rose-200' },
   skipped_pre_seo: { label: 'Skipped (before SEO)', className: 'bg-amber-100 text-amber-900 border-amber-200' },

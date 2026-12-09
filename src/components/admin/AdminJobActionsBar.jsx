@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAdminAuth } from '../../hooks/useAdminAuth';
 import {
+  approveAdminJob,
   deserializeJobForForm,
   fetchAdminJobById,
   isJobSlugTaken,
@@ -129,6 +130,15 @@ export default function AdminJobActionsBar({ job, onPatch, onRefetch }) {
   // right-click → open-in-new-tab affordances for free.
 
   const handleStatusToggle = () => {
+    if (status === 'pending') {
+      runAction(
+        'status',
+        () => approveAdminJob(job.id),
+        'Approved and published. Public visitors can now see this job.',
+        { status: 'published' },
+      );
+      return;
+    }
     const nextStatus = isPublished ? 'draft' : 'published';
     runAction(
       'status',
@@ -370,7 +380,7 @@ export default function AdminJobActionsBar({ job, onPatch, onRefetch }) {
             onClick={handleStatusToggle}
             disabled={Boolean(busyAction)}
           >
-            {busyAction === 'status' ? 'Working…' : isPublished ? 'Unpublish' : 'Publish'}
+            {busyAction === 'status' ? 'Working…' : isPublished ? 'Unpublish' : status === 'pending' ? 'Approve & Publish' : 'Publish'}
           </button>
           <button
             type="button"

@@ -6,8 +6,9 @@ import AdminShell from '../components/admin/AdminShell';
 import { useAdminAuth } from '../hooks/useAdminAuth';
 import ExternalSourceAutomationActions from '../components/admin/ExternalSourceAutomationActions';
 import NaukriAutomationReportPanel from '../components/admin/NaukriAutomationReportPanel';
+import PendingExternalJobsPanel from '../components/admin/PendingExternalJobsPanel';
 import ExternalJobReviewPanel, { getExternalJobKey } from '../components/admin/ExternalJobReviewPanel';
-import { createAdminJob, deserializeJobForForm, fetchAdminPlatformJobs } from '../services/adminJobs';
+import { approveAdminJob, approveAdminJobsBulk, archiveAdminJobsBulk, createAdminJob, deserializeJobForForm, fetchAdminPlatformJobs, updateAdminJobStatus } from '../services/adminJobs';
 import {
   collectNaukriApifyFetch,
   fetchExternalJobsBySource,
@@ -38,6 +39,7 @@ import {
   saveAdminFetchSnapshot,
 } from '../lib/adminExternalFetchPersistence';
 import { summarizeApplyClickCounts } from '../lib/jobApplicationCount';
+import { summarizePendingLinkedInJobs } from '../lib/pendingLinkedInJobs';
 
 const BULK_IMPORT_CONCURRENCY = 3;
 /** Debounce auto-save so rapid state changes (typing, bulk SEO) don't thrash localStorage. */
@@ -460,7 +462,7 @@ export default function AdminExternalFetchPage() {
       const emailNote = await emailReportAfterRun(report);
 
       setNotice(
-        `${report.channelLabel || channel} automation complete: fetched ${stats.fetched}, queued ${stats.queued}, published ${stats.published}, skipped ${stats.skippedPreSeo + stats.skippedPostSeo + stats.skippedBatchDuplicate}, failed ${stats.seoFailed + stats.publishFailed}. See report below.${emailNote}`,
+        `${report.channelLabel || channel} automation complete: fetched ${stats.fetched}, queued ${stats.queued}, ${(stats.savedPending || 0) > 0 ? `saved pending ${stats.savedPending}` : `published ${stats.published}`}, skipped ${stats.skippedPreSeo + stats.skippedPostSeo + stats.skippedBatchDuplicate}, failed ${stats.seoFailed + stats.publishFailed}. See report below.${emailNote}`,
       );
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
@@ -808,6 +810,11 @@ export default function AdminExternalFetchPage() {
 
   const activeMeta = EXTERNAL_FETCH_SOURCES.find((s) => s.id === activeSource);
   const applyClickSummary = useMemo(() => summarizeApplyClickCounts(existingJobs), [existingJobs]);
+  const pendingLinkedInSummary = useMemo(() => summarizePendingLinkedInJobs(existingJobs), [existingJobs]);
+  const handleApprovePendingLinkedIn = async (job) => { const updated = await approveAdminJob(job.id); setExistingJobs((current) => current.map((row) => (row.id === updated.id ? updated : row))); };
+  const handleArchivePendingLinkedIn = async (job) => { const updated = await updateAdminJobStatus(job.id, 'archived'); setExistingJobs((current) => current.map((row) => (row.id === updated.id ? updated : row))); };
+  const handleBulkApprovePendingLinkedIn = async (ids) => { const updatedRows = await approveAdminJobsBulk(ids); const byId = new Map(updatedRows.map((row) => [row.id, row])); setExistingJobs((current) => current.map((row) => byId.get(row.id) || row)); };
+  const handleBulkArchivePendingLinkedIn = async (ids) => { const updatedRows = await archiveAdminJobsBulk(ids); const byId = new Map(updatedRows.map((row) => [row.id, row])); setExistingJobs((current) => current.map((row) => byId.get(row.id) || row)); };
   const hasBatch = reviewJobs.length > 0 || Boolean(fetchPayload);
   const showRestoredBanner =
     hasBatch &&
@@ -836,6 +843,11 @@ export default function AdminExternalFetchPage() {
           <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1">
             Live imported jobs: {applyClickSummary.jobCount}
           </span>
+          {pendingLinkedInSummary.total > 0 ? (
+            <a href="#pending-linkedin" className="rounded-full border border-blue-300 bg-blue-50 px-3 py-1 text-blue-900 underline-offset-2 hover:bg-blue-100 hover:underline">
+              Pending LinkedIn approval: {pendingLinkedInSummary.total} ↓
+            </a>
+          ) : null}
           <span className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-indigo-900">
             Unique apply clicks: {applyClickSummary.uniqueClicks}
           </span>
@@ -900,7 +912,7 @@ export default function AdminExternalFetchPage() {
                 <p className="mt-2 text-xs text-emerald-800">
                   Progress: {automationProgress.current ?? 0} / {automationProgress.total}
                   {automationProgress.stats
-                    ? ` · Published ${automationProgress.stats.published ?? 0}`
+                    ? ((automationProgress.stats.savedPending ?? 0) > 0 ? ` · Pending approval ${automationProgress.stats.savedPending}` : ` · Published ${automationProgress.stats.published ?? 0}`)
                     : ''}
                 </p>
               ) : null}
@@ -1215,6 +1227,15 @@ export default function AdminExternalFetchPage() {
         onEdit={handleEditInNewTab}
         onBulkPublish={(selected) => handleBulkImport(selected, 'published')}
         onBulkSaveDraft={(selected) => handleBulkImport(selected, 'draft')}
+      />
+
+      <PendingExternalJobsPanel
+        jobs={existingJobs}
+        loading={jobsLoading}
+        onApprove={handleApprovePendingLinkedIn}
+        onArchive={handleArchivePendingLinkedIn}
+        onBulkApprove={handleBulkApprovePendingLinkedIn}
+        onBulkArchive={handleBulkArchivePendingLinkedIn}
       />
 
       {fetchJson ? (

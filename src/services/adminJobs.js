@@ -1335,6 +1335,96 @@ export const approveAdminJob = async (jobId) => {
   return rememberPublishedJob(data);
 };
 
+export const approveAdminJobsBulk = async (jobIds) => {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const ids = Array.isArray(jobIds) ? [...new Set(jobIds.filter(Boolean))] : [];
+  if (ids.length === 0) {
+    return [];
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    throw new Error('You must be signed in as an admin.');
+  }
+
+  const now = getSystemPostedAtIso();
+  const { data: existingRows, error: fetchError } = await supabase
+    .from(JOBS_TABLE)
+    .select('id, json_ld, seo_meta')
+    .in('id', ids);
+
+  if (fetchError) {
+    throw mapError(fetchError, 'Could not load jobs before bulk approval.');
+  }
+
+  const rowById = new Map((existingRows || []).map((row) => [row.id, row]));
+  const updatedRows = [];
+
+  for (const id of ids) {
+    const existing = rowById.get(id);
+    const publishPatch = applySystemPostedAtToPayload({
+      status: 'published',
+      posted_at: now,
+      json_ld: existing?.json_ld ?? null,
+      seo_meta: existing?.seo_meta ?? null,
+    });
+
+    const { data, error } = await supabase
+      .from(JOBS_TABLE)
+      .update({
+        ...publishPatch,
+        reviewed_at: now,
+        reviewed_by: user.id,
+        rejection_reason: null,
+      })
+      .eq('id', id)
+      .select('*')
+      .single();
+
+    if (error) {
+      throw mapError(error, 'Could not approve one of the selected jobs.');
+    }
+
+    updatedRows.push(rememberPublishedJob(data));
+  }
+
+  invalidatePublicJobCache();
+  return updatedRows;
+};
+
+export const archiveAdminJobsBulk = async (jobIds) => {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const ids = Array.isArray(jobIds) ? [...new Set(jobIds.filter(Boolean))] : [];
+  if (ids.length === 0) {
+    return [];
+  }
+
+  const { data, error } = await supabase
+    .from(JOBS_TABLE)
+    .update({
+      status: 'archived',
+      updated_at: new Date().toISOString(),
+    })
+    .in('id', ids)
+    .select('*');
+
+  if (error) {
+    throw mapError(error, 'Could not archive selected jobs.');
+  }
+
+  invalidatePublicJobCache();
+  return data || [];
+};
+
 export const rejectAdminJob = async (jobId, rejectionReason = '') => {
   if (!supabase) {
     throw new Error('Supabase is not configured.');

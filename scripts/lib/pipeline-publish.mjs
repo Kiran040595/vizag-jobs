@@ -299,6 +299,7 @@ export async function upgradeThirdPartyJobToDirect(matches, directJob, careersUr
     apply_link: applyLink,
     source_name: 'Direct Company Website',
     source_url: careersUrl || applyLink,
+    ...(matches.primary.status && matches.primary.status !== 'published' ? { status: 'published' } : {}),
   };
   if (directJob.title && directJob.title.length > 3) {
     updatePayload.title = directJob.title;

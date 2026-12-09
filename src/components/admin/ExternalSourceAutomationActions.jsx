@@ -1,3 +1,4 @@
+import { isPendingApprovalChannel } from '../../lib/automationChannels';
 import { AUTOMATION_SEO_GAP_MS } from '../../lib/externalFetchAutomation';
 
 export default function ExternalSourceAutomationActions({
@@ -11,6 +12,7 @@ export default function ExternalSourceAutomationActions({
   fetchOnlyBusy = false,
 }) {
   const isThisChannel = automationRunning && activeAutomationChannel === channelId;
+  const savesPending = isPendingApprovalChannel(channelId);
 
   return (
     <>
@@ -33,8 +35,9 @@ export default function ExternalSourceAutomationActions({
         </button>
       </div>
       <p className="mt-3 text-xs text-slate-600">
-        Automation fetches listings, runs Make SEO every {Math.round(AUTOMATION_SEO_GAP_MS / 60_000)} minutes,
-        and publishes new jobs with a valid apply link. Keep this tab open.
+        {savesPending
+          ? `Automation fetches listings, runs Make SEO every ${Math.round(AUTOMATION_SEO_GAP_MS / 60_000)} minutes, and saves new jobs as Pending (only Admin sees them until approved). Keep this tab open.`
+          : `Automation fetches listings, runs Make SEO every ${Math.round(AUTOMATION_SEO_GAP_MS / 60_000)} minutes, and publishes new jobs with a valid apply link. Keep this tab open.`}
       </p>
     </>
   );
