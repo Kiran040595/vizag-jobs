@@ -19,6 +19,8 @@ import { clearPendingApplyJobMeta } from '../lib/studentApplyRedirect';
 import { isStaffApplicantSession } from '../lib/staffApplyAccess';
 import { getJobGroupLink } from '../lib/jobGroupLink';
 import ApplySuccessGroupModal from '../components/ApplySuccessGroupModal';
+import QuickMissingProfileModal from '../components/student/QuickMissingProfileModal';
+import { getMissingQuickProfileFields } from '../lib/quickProfilePrompt';
 
 const INPUT_CLASS =
   'mt-2 w-full rounded-2xl border border-slate-200 px-4 py-3 text-base text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100';
@@ -41,6 +43,13 @@ function StudentApplyContent() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [showGroupModal, setShowGroupModal] = useState(false);
+  const [quickPromptDismissed, setQuickPromptDismissed] = useState(false);
+  const needsQuickPrompt = Boolean(
+    isStudent &&
+      !staffApplicant &&
+      !existingApplication &&
+      getMissingQuickProfileFields(profile).needsPrompt,
+  );
 
   const returnPath = searchParams.get('next') || (job ? getJobDetailPath(job) : '/jobs');
 
@@ -81,6 +90,11 @@ function StudentApplyContent() {
     event.preventDefault();
     setError('');
     setNotice('');
+
+    if (needsQuickPrompt) {
+      setQuickPromptDismissed(false);
+      return;
+    }
 
     if (!profileComplete) {
       setError('Complete your student profile before applying.');
@@ -128,6 +142,14 @@ function StudentApplyContent() {
       description="Submit your profile for jobs posted directly on Vizag Jobs. You can optionally attach a resume."
     >
       <SEO title="Apply for job | Vizag Jobs" canonical={`/student/apply/${jobId}`} />
+
+      {needsQuickPrompt && !quickPromptDismissed ? (
+        <QuickMissingProfileModal
+          open
+          onComplete={() => setQuickPromptDismissed(false)}
+          onDismiss={() => setQuickPromptDismissed(true)}
+        />
+      ) : null}
 
       <div className="mb-6">
         <Link to={returnPath} className="inline-flex min-h-11 items-center text-sm font-semibold text-indigo-600 hover:text-indigo-700">

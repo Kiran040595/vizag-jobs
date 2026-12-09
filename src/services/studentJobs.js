@@ -66,3 +66,30 @@ export const upsertStudentProfile = async (profile) => {
 
   return data;
 };
+
+export const updateStudentQuickDetails = async (patch) => {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    throw new Error('You must be signed in.');
+  }
+
+  const { data, error } = await supabase
+    .from('student_profiles')
+    .update(patch)
+    .eq('user_id', user.id)
+    .select('*')
+    .single();
+
+  if (error) {
+    throw mapError(error, 'Could not save your details.');
+  }
+
+  return data;
+};

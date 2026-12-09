@@ -139,7 +139,10 @@ test('new registrations require recruiting facts while legacy profile edits rema
   assert.doesNotThrow(() => validateStudentProfilePayload(profile));
   assert.throws(() => validateStudentProfilePayload(profile, { requireMatchingDetails: true }), /current city/);
   assert.throws(() => validateStudentProfilePayload({ ...profile, current_city: 'Vizag' }, { requireMatchingDetails: true }), /currently studying/);
-  assert.equal(validateStudentProfilePayload({ ...profile, current_city: 'Vizag', education_status: 'completed' }, { requireMatchingDetails: true }).education_status, 'completed');
+  assert.throws(() => validateStudentProfilePayload({ ...profile, current_city: 'Vizag', education_status: 'completed' }, { requireMatchingDetails: true }), /gender/i);
+  const completed = validateStudentProfilePayload({ ...profile, current_city: 'Vizag', education_status: 'completed', gender: 'female' }, { requireMatchingDetails: true });
+  assert.equal(completed.education_status, 'completed');
+  assert.equal(completed.gender, 'female');
 });
 
 test('search query matches fresher keyword and batch year; preferredLocation filters candidate work preferences', () => {

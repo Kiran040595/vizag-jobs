@@ -145,4 +145,35 @@ assert.throws(
   /preferred work location/i,
 );
 
+const registrationBase = {
+  full_name: 'Priya Sharma',
+  college: 'Andhra University',
+  degree: 'B.Tech',
+  branch: 'Computer Science (CSE)',
+  graduation_year: '2026',
+  phone: '9876543210',
+  skills: ['java'],
+  certifications: 'None',
+  is_fresher: true,
+  target_job_categories: ['software_frontend'],
+  primary_target_role: 'Frontend Developer',
+  role_experience_level: 'fresher',
+  preferred_locations: ['Vizag'],
+  availability: 'immediate',
+  current_city: 'Visakhapatnam',
+  education_status: 'completed',
+};
+
+assert.throws(
+  () => validateStudentProfilePayload(registrationBase, { requireMatchingDetails: true }),
+  /gender/i,
+);
+assert.equal(
+  validateStudentProfilePayload(
+    { ...registrationBase, gender: 'prefer_not_to_say' },
+    { requireMatchingDetails: true },
+  ).gender,
+  'prefer_not_to_say',
+);
+
 console.log('student-registration.test.mjs: OK');

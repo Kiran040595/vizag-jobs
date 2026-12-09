@@ -24,6 +24,8 @@ import { useEmployerAuth } from '../hooks/useEmployerAuth';
 import { useStudentAuth } from '../hooks/useStudentAuth';
 import AdminJobActionsBar from '../components/admin/AdminJobActionsBar';
 import StudentApplyButton from '../components/student/StudentApplyButton';
+import QuickMissingProfileModal from '../components/student/QuickMissingProfileModal';
+import { getMissingQuickProfileFields } from '../lib/quickProfilePrompt';
 import {
   buildInternalApplyPath,
   consumePendingApplyJobId,
@@ -70,7 +72,7 @@ export default function JobDetailsPage() {
   const [searchParams] = useSearchParams();
   const { isAdmin, user: adminUser } = useAdminAuth();
   const { isEmployer, user: employerUser } = useEmployerAuth();
-  const { isStudent, session: studentSession, profileComplete } = useStudentAuth();
+  const { isStudent, profile, session: studentSession, profileComplete } = useStudentAuth();
   const user = adminUser || employerUser;
   const [job, setJob] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -78,6 +80,7 @@ export default function JobDetailsPage() {
   const [existingApplication, setExistingApplication] = useState(null);
   const [appliedHiringProgress, setAppliedHiringProgress] = useState(null);
   const [isApplicantsModalOpen, setIsApplicantsModalOpen] = useState(false);
+  const [showQuickProfileModal, setShowQuickProfileModal] = useState(false);
   const [authWelcome] = useState(() => consumeStudentAuthSuccess());
   const location = useLocation();
   const canonicalRedirectAttemptedRef = useRef(false);
@@ -238,11 +241,15 @@ export default function JobDetailsPage() {
     }
 
     const pendingApply = consumePendingApplyUrl();
+    if (getMissingQuickProfileFields(profile).needsPrompt) {
+      setShowQuickProfileModal(true);
+      return;
+    }
     openExternalApplyLink(pendingApply || job.applyLink, {
       jobTitle: job.title,
       jobId: job.id,
     });
-  }, [isStudent, job, jobDetailPath, navigate, profileComplete, searchParams, studentSession]);
+  }, [isStudent, job, jobDetailPath, navigate, profile, profileComplete, searchParams, studentSession]);
 
   const skills = splitCommaValues(job?.skills);
   const responsibilities = splitCommaValues(job?.responsibilities);
@@ -552,6 +559,14 @@ export default function JobDetailsPage() {
       ) : null}
 
       <Footer />
+
+      {showQuickProfileModal ? (
+        <QuickMissingProfileModal
+          open={showQuickProfileModal}
+          onComplete={() => setShowQuickProfileModal(false)}
+          onDismiss={() => setShowQuickProfileModal(false)}
+        />
+      ) : null}
     </div>
   );
 }

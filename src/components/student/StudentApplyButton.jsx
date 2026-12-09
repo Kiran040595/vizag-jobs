@@ -17,7 +17,9 @@ import {
   stashPendingApplyJobMeta,
   stashPendingApplyUrl,
 } from '../../lib/studentApplyRedirect.js';
+import { getMissingQuickProfileFields } from '../../lib/quickProfilePrompt.js';
 import StudentAuthRequiredAlert from './StudentAuthRequiredAlert.jsx';
+import QuickMissingProfileModal from './QuickMissingProfileModal.jsx';
 
 export default function StudentApplyButton({
   applyLink,
@@ -33,10 +35,11 @@ export default function StudentApplyButton({
   label,
 }) {
   const navigate = useNavigate();
-  const { isLoading, isStudent, profileComplete, session } = useStudentAuth();
+  const { isLoading, isStudent, profile, profileComplete, session } = useStudentAuth();
   const { isAdmin } = useAdminAuth();
   const { isEmployer } = useEmployerAuth();
   const [showAuthAlert, setShowAuthAlert] = useState(false);
+  const [showQuickProfileModal, setShowQuickProfileModal] = useState(false);
   const internalApply = isInternalApplyJob({ applyMode });
   const canApply = internalApply || Boolean(applyLink);
   const staffApplicant = isStaffApplicantSession({ session, isStudent, isAdmin, isEmployer });
@@ -61,6 +64,15 @@ export default function StudentApplyButton({
   const buttonLabel =
     label || (alreadyApplied ? appliedLabel : applyButtonLabel({ applyMode }));
 
+  const proceedToApply = () => {
+    if (internalApply) {
+      navigate(buildInternalApplyPath(jobId, jobPath));
+      return;
+    }
+
+    openExternalApplyLink(applyLink, { jobTitle, jobId });
+  };
+
   const handleClick = () => {
     if (isQuickJob) { navigate(`/apply/${jobId}`); return; }
     if (isLoading || alreadyApplied) {
@@ -68,23 +80,17 @@ export default function StudentApplyButton({
     }
 
     if (session && isStudent && profileComplete) {
-      if (internalApply) {
-        navigate(buildInternalApplyPath(jobId, jobPath));
+      if (getMissingQuickProfileFields(profile).needsPrompt) {
+        setShowQuickProfileModal(true);
         return;
       }
-
-      openExternalApplyLink(applyLink, { jobTitle, jobId });
+      proceedToApply();
       return;
     }
 
     // Admin/employer are already signed in — don't show the guest login modal.
     if (staffApplicant) {
-      if (internalApply) {
-        navigate(buildInternalApplyPath(jobId, jobPath));
-        return;
-      }
-
-      openExternalApplyLink(applyLink, { jobTitle, jobId });
+      proceedToApply();
       return;
     }
 
@@ -137,6 +143,17 @@ export default function StudentApplyButton({
           source="apply_button"
           apply
           onDismiss={() => setShowAuthAlert(false)}
+        />
+      ) : null}
+
+      {showQuickProfileModal ? (
+        <QuickMissingProfileModal
+          open={showQuickProfileModal}
+          onComplete={() => {
+            setShowQuickProfileModal(false);
+            proceedToApply();
+          }}
+          onDismiss={() => setShowQuickProfileModal(false)}
         />
       ) : null}
     </>

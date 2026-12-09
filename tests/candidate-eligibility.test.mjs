@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { evaluateJobEligibility, normalizeCandidateDetails, normalizeJobRequirements } from '../src/lib/candidateEligibility.js';
+import { evaluateJobEligibility, formatGenderLabel, GENDER_FIELD_OPTIONS, normalizeCandidateDetails, normalizeJobRequirements } from '../src/lib/candidateEligibility.js';
 import { rankJobsForStudent } from '../src/lib/studentJobMatch.js';
 import { mapStudentProfileRow } from '../src/lib/adminStudentProfile.js';
 import { STUDENT_EXPORT_COLUMNS } from '../src/lib/studentExport.js';
@@ -45,6 +45,9 @@ test('mapped admin candidates use the same eligibility evaluator', () => {
 test('gender never changes eligibility and is not exported', () => {
   assert.deepEqual(evaluateJobEligibility(job, { ...student, gender: 'female' }), evaluateJobEligibility(job, { ...student, gender: 'male' }));
   assert.ok(!STUDENT_EXPORT_COLUMNS.some(c => /gender/i.test(c.id)));
+  assert.equal(GENDER_FIELD_OPTIONS.length, 4);
+  assert.equal(formatGenderLabel('prefer_not_to_say'), 'Prefer not to say');
+  assert.equal(formatGenderLabel('female'), 'Female');
 });
 test('candidate and requirement normalization rejects invalid values and preserves tri-state relocation', () => {
   assert.equal(normalizeCandidateDetails().willing_to_relocate, null);

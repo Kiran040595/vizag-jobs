@@ -1,38 +1,62 @@
-import { EDUCATION_STATUSES, GENDER_OPTIONS, listValues } from '../../lib/candidateEligibility';
+import { EDUCATION_STATUSES, listValues } from '../../lib/candidateEligibility';
+import GenderRadioGroup from './GenderRadioGroup';
 
-const INPUT_CLASS = 'mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base';
+const INPUT_CLASS = 'mt-1.5 min-h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100';
 
-export default function CandidateDetailsFields({ form, onChange, section = 'all', roles = [], requireMatchingDetails = false }) {
+export default function CandidateDetailsFields({
+  form,
+  onChange,
+  section = 'all',
+  roles = [],
+  requireMatchingDetails = false,
+  errors = {},
+}) {
   const changeField = (name, value) => onChange({ target: { name, value } });
   const show = (name) => section === 'all' || section === name;
 
   return (
     <div className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
       {show('personal') && <>
-        <label>
+        <label className="block text-sm font-semibold text-slate-700">
           Current city{requireMatchingDetails ? ' *' : ''}
-          <input className={INPUT_CLASS} name="current_city" maxLength={64} required={requireMatchingDetails}
-            value={form.current_city || ''} onChange={onChange} placeholder="Where you currently live" />
+          <input
+            className={`${INPUT_CLASS} ${errors.current_city ? 'border-rose-300 bg-rose-50/40 focus:border-rose-500 focus:ring-rose-100' : ''}`}
+            name="current_city"
+            maxLength={64}
+            required={requireMatchingDetails}
+            aria-invalid={errors.current_city ? 'true' : undefined}
+            value={form.current_city || ''}
+            onChange={onChange}
+            placeholder="Where you currently live"
+          />
+          {errors.current_city ? (
+            <span role="alert" className="mt-1.5 block text-xs font-medium text-rose-600">
+              {errors.current_city}
+            </span>
+          ) : null}
         </label>
-        <label>
+        <label className="block text-sm font-semibold text-slate-700">
           Current area / locality
-          <input className={INPUT_CLASS} name="current_area" maxLength={64}
-            value={form.current_area || ''} onChange={onChange} placeholder="e.g. Gajuwaka" />
+          <input
+            className={INPUT_CLASS}
+            name="current_area"
+            maxLength={64}
+            value={form.current_area || ''}
+            onChange={onChange}
+            placeholder="e.g. Gajuwaka"
+          />
         </label>
-        <label>
-          Gender (optional)
-          <select aria-label="Gender (optional)" className={INPUT_CLASS} name="gender"
-            value={form.gender || ''} onChange={onChange}>
-            <option value="">Not provided</option>
-            {GENDER_OPTIONS.map(value => (
-              <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>
-            ))}
-          </select>
-          <small className="block text-slate-500">Visible to you and authorized admins. Not shared in candidate exports.</small>
-        </label>
+        <GenderRadioGroup
+          className="sm:col-span-2"
+          value={form.gender || ''}
+          onChange={onChange}
+          required={requireMatchingDetails}
+          error={errors.gender || ''}
+          helperText="Visible to you and authorized admins. Not shared in candidate exports."
+        />
       </>}
       {show('education') && (
-        <label>
+        <label className="block text-sm font-semibold text-slate-700">
           Education status{requireMatchingDetails ? ' *' : ''}
           <select aria-label={requireMatchingDetails ? 'Education status *' : 'Education status'} className={INPUT_CLASS} name="education_status" required={requireMatchingDetails}
             value={form.education_status || ''} onChange={onChange}>
@@ -44,7 +68,7 @@ export default function CandidateDetailsFields({ form, onChange, section = 'all'
         </label>
       )}
       {show('career') && <>
-        <label>
+        <label className="block text-sm font-semibold text-slate-700">
           Willing to relocate?
           <select aria-label="Willing to relocate?" className={INPUT_CLASS}
             value={form.willing_to_relocate == null ? '' : String(form.willing_to_relocate)}
@@ -55,7 +79,7 @@ export default function CandidateDetailsFields({ form, onChange, section = 'all'
           </select>
         </label>
         <div className="sm:col-span-2">
-          <label>
+          <label className="block text-sm font-semibold text-slate-700">
             Interested job roles (one per line, up to 16)
             <textarea aria-label="Interested job roles" className={INPUT_CLASS}
               value={Array.isArray(form.interested_roles) ? form.interested_roles.join('\n') : form.interested_roles || ''}

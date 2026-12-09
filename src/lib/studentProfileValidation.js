@@ -1,4 +1,4 @@
-import { normalizeCandidateDetails } from './candidateEligibility.js';
+import { GENDER_OPTIONS, normalizeCandidateDetails } from './candidateEligibility.js';
 import {
   isAllowedAvailability,
   isAllowedRoleExperienceLevel,
@@ -56,6 +56,9 @@ export const validateStudentProfilePayload = (profile, { requireMatchingDetails 
   }
   if (requireMatchingDetails && !['studying', 'completed'].includes(profile.education_status)) {
     throw new Error('Select whether you are currently studying or have completed your qualification.');
+  }
+  if (requireMatchingDetails && !GENDER_OPTIONS.includes(String(profile.gender || '').trim())) {
+    throw new Error('Select your gender.');
   }
 
   if (!fullName) {

@@ -23,6 +23,7 @@ import { upsertStudentProfile } from '../services/studentJobs';
 import { recordStudentRegistrationConsents } from '../services/studentConsent';
 import { saveResumePathOnProfile, uploadStudentResume, validateResumeFile } from '../services/studentResume';
 import { getSyncedBranchForDegree } from '../lib/studentProfileOptions';
+import { GENDER_OPTIONS } from '../lib/candidateEligibility';
 
 const INITIAL_STUDENT_REGISTER_FORM = {
   ...EMPTY_STUDENT_PROFILE_FORM,
@@ -64,6 +65,7 @@ export default function StudentRegisterPage() {
         full_name: draft.full_name || '',
         phone: draft.phone || '',
         contact_email: draft.email || '',
+        gender: GENDER_OPTIONS.includes(draft.gender) ? draft.gender : '',
         ...initialOverrides,
       };
     } catch {

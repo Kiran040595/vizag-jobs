@@ -1,4 +1,5 @@
 import CandidateDetailsFields from './CandidateDetailsFields';
+import { GENDER_OPTIONS } from '../../lib/candidateEligibility';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -126,6 +127,12 @@ export default function StudentRegisterWizard({
 
   const validateStep1 = () => {
     const errors = {};
+    if (!String(form.current_city || '').trim()) {
+      errors.current_city = 'Please enter your current city.';
+    }
+    if (!GENDER_OPTIONS.includes(String(form.gender || '').trim())) {
+      errors.gender = 'Please select your gender.';
+    }
     if (!String(form.full_name || '').trim()) {
       errors.full_name = 'Please enter your full name.';
     }
@@ -390,7 +397,19 @@ export default function StudentRegisterWizard({
       {/* STEP 1: ACCOUNT CREDENTIALS */}
       {currentStep === 1 ? (
         <form onSubmit={handleStep1Continue} className="space-y-5">
-          <CandidateDetailsFields form={form} onChange={onFormChange} section="personal" requireMatchingDetails />
+          <CandidateDetailsFields
+            form={form}
+            onChange={(e) => {
+              onFormChange(e);
+              const fieldName = e?.target?.name;
+              if (fieldName && step1Errors[fieldName]) {
+                setStep1Errors((prev) => ({ ...prev, [fieldName]: '' }));
+              }
+            }}
+            section="personal"
+            requireMatchingDetails
+            errors={step1Errors}
+          />
           <div>
             <label className="block text-sm font-semibold text-slate-700">
               Full Name *

@@ -266,6 +266,7 @@ export function StudentAuthProvider({ children }) {
           full_name: validatedProfile.full_name,
           college: validatedProfile.college,
           phone: validatedProfile.phone,
+          gender: validatedProfile.gender,
           auth_method: 'email',
           registration_consents: Boolean(consents),
         },

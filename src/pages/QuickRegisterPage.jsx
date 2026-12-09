@@ -9,6 +9,8 @@ import {
 import { normalizePhone } from "../lib/quickApply";
 import { useStudentAuth } from "../hooks/useStudentAuth";
 import StudentRegistrationConsent from "../components/student/StudentRegistrationConsent";
+import GenderRadioGroup from "../components/student/GenderRadioGroup";
+import { GENDER_OPTIONS } from "../lib/candidateEligibility";
 import { quickInputClass } from "../components/QuickFormFields";
 export default function QuickRegisterPage() {
   const navigate = useNavigate();
@@ -22,10 +24,11 @@ export default function QuickRegisterPage() {
         full_name: saved.full_name || "",
         phone: saved.phone || "",
         email: saved.email || "",
+        gender: GENDER_OPTIONS.includes(saved.gender) ? saved.gender : "",
         password: "",
       };
     } catch {
-      return { full_name: "", phone: "", email: "", password: "" };
+      return { full_name: "", phone: "", email: "", gender: "", password: "" };
     }
   });
   const [consents, setConsents] = useState(EMPTY_STUDENT_CONSENTS);
@@ -47,6 +50,8 @@ export default function QuickRegisterPage() {
       const phone = normalizePhone(form.phone);
       if (!phone || form.full_name.trim().length < 2)
         throw new Error("Check your name and mobile number.");
+      if (!GENDER_OPTIONS.includes(form.gender))
+        throw new Error("Please select your gender.");
       const { data, error: signupError } = await supabase.auth.signUp({
         email: form.email.trim(),
         password: form.password,
@@ -56,6 +61,7 @@ export default function QuickRegisterPage() {
             user_type: "student",
             full_name: form.full_name.trim(),
             phone,
+            gender: form.gender,
             auth_method: "email",
             registration_consents: true,
           },
@@ -135,6 +141,15 @@ export default function QuickRegisterPage() {
                   />
                 </label>
               ))}
+              <GenderRadioGroup
+                value={form.gender}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, gender: e.target.value }))
+                }
+                required
+                idPrefix="quick-register-gender"
+                helperText="Visible to you and authorized admins. Not shared in candidate exports."
+              />
               <p className="text-sm leading-6 text-slate-600">Use an email you can access. Your mobile number helps us match your application; no SMS code is needed.</p>
               <StudentRegistrationConsent
                 values={consents}

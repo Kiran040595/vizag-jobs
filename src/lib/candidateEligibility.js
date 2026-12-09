@@ -4,6 +4,15 @@ import { skillMatchKey } from './skillMatching.js';
 
 export const EDUCATION_STATUSES = ['studying', 'completed'];
 export const GENDER_OPTIONS = ['female', 'male', 'other', 'prefer_not_to_say'];
+export const GENDER_FIELD_OPTIONS = [
+  { value: 'female', label: 'Female' },
+  { value: 'male', label: 'Male' },
+  { value: 'other', label: 'Other' },
+  { value: 'prefer_not_to_say', label: 'Prefer not to say' },
+];
+export const formatGenderLabel = (value) =>
+  GENDER_FIELD_OPTIONS.find((option) => option.value === value)?.label ||
+  String(value || '').replaceAll('_', ' ');
 export const listValues = (value) => [...new Set((Array.isArray(value) ? value : String(value || '').split(/[,;\n]/)).map(v => String(v).trim()).filter(Boolean))].slice(0, 16);
 export const normalizeCandidateDetails = (profile = {}) => {
   const education_status = profile.education_status || null;

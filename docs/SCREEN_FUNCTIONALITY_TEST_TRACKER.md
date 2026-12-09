@@ -1,5 +1,54 @@
 # Screen, functionality and mobile UI tracker
 
+## QA-2026-12-04-Founder-LinkedIn-Profile-Links
+
+- Scope: Global footer (`src/components/Footer.jsx`), Home CTA (`src/components/CTASection.jsx`), `/about` (`src/pages/AboutPage.jsx`), `/contact` (`src/pages/ContactPage.jsx`), `src/lib/siteLegal.js`, `src/components/LinkedInIcon.jsx`.
+- Changes delivered:
+  - Added `SITE_FOUNDER_LINKEDIN_URL` (`https://www.linkedin.com/in/kiran-kumar-dadi-438389454/`) to `src/lib/siteLegal.js` and shared `LinkedInIcon` component in `src/components/LinkedInIcon.jsx`.
+  - Added `Connect on LinkedIn` CTA buttons alongside `Join our Instagram` in `Footer.jsx` and `CTASection.jsx` (responsive wrapping for mobile).
+  - Added `Kiran Kumar Dadi on LinkedIn` link in the operator/publisher details cards on `/about` and `/contact`.
+- Verification:
+  - `npx eslint src/lib/siteLegal.js src/components/LinkedInIcon.jsx src/components/Footer.jsx src/components/CTASection.jsx src/pages/AboutPage.jsx src/pages/ContactPage.jsx`: passed (`0` errors).
+  - `npx vite build`: compiled cleanly (`dist/` built in `6.86s`).
+  - Live browser/mobile E2E verification pending.
+
+## QA-2026-12-04-Existing-Student-Apply-Quick-Profile-Popup
+
+- Scope: S028 `/student/apply/:jobId`, `StudentApplyButton.jsx`, `JobDetailsPage.jsx`, `QuickMissingProfileModal.jsx`, `src/lib/quickProfilePrompt.js`, `src/services/studentJobs.js`, `tests/quick-profile-prompt.test.mjs`.
+- Changes delivered:
+  - Added `getMissingQuickProfileFields` and `validateQuickProfilePatch` in `src/lib/quickProfilePrompt.js` to detect missing `gender`, `current_city`, or `education_status` on existing logged-in student profiles.
+  - Added native `<dialog>` `QuickMissingProfileModal` asking for only the missing field(s) (e.g. `"Please let us know your gender to suggest suitable jobs for your profile."`), saving via `updateStudentQuickDetails` (`student_profiles` update) and refreshing `StudentAuthContext` before continuing the apply action.
+  - Wired the prompt into `StudentApplyButton.jsx` (all Apply triggers), `JobDetailsPage.jsx` (post-login external auto-apply), and `StudentApplyPage.jsx` (`/student/apply/:jobId`).
+- Verification:
+  - `node --test tests/quick-profile-prompt.test.mjs tests/student-registration.test.mjs tests/student-register-wizard.test.mjs tests/admin-candidate-search.test.mjs`: `34/34` passed.
+  - `npx eslint` on all created/modified JS/JSX files: `0` errors.
+  - `npx vite build`: compiled cleanly in `2.97s`.
+  - Authenticated live-student modal E2E remains pending (`S028` remains `In progress`).
+
+## QA-2026-12-04-Required-Gender-During-Registration
+
+- Scope: S021 `/student/register`, S001 `/quick-register`, S025 `/student/profile` (`src/lib/candidateEligibility.js`, `src/lib/studentProfileValidation.js`, `src/components/student/GenderRadioGroup.jsx`, `src/components/student/CandidateDetailsFields.jsx`, `src/components/student/StudentRegisterWizard.jsx`, `src/pages/StudentRegisterPage.jsx`, `src/pages/QuickRegisterPage.jsx`, `src/context/StudentAuthContext.jsx`, `supabase/migrations/20261204212000_student_gender_on_signup.sql`, `tests/admin-candidate-search.test.mjs`, `tests/candidate-eligibility.test.mjs`, `tests/student-registration.test.mjs`).
+- Changes delivered:
+  - Added reusable `GenderRadioGroup` (`Female`, `Male`, `Other`, `Prefer not to say`) with accessible `<fieldset>`/`<legend>`, 48px (`min-h-12`) tap targets, and inline error/helper associations.
+  - Required gender selection on `/student/register` (Step 1 validation + `validateStudentProfilePayload(..., { requireMatchingDetails: true })`) and `/quick-register` while keeping legacy profile edits (`requireMatchingDetails: false`) backward-compatible.
+  - Passed `gender` in `supabase.auth.signUp` user metadata (`StudentAuthContext.jsx`, `QuickRegisterPage.jsx`) and applied migration `20261204212000_student_gender_on_signup.sql` (`student_gender_on_signup`) on linked project `fbyyfyhdglcpkhxskffj` so `public.handle_new_auth_user_profile()` persists validated `gender` into `public.student_profiles`.
+- Verification:
+  - `node --test tests/candidate-eligibility.test.mjs tests/admin-candidate-search.test.mjs tests/student-registration.test.mjs tests/student-register-wizard.test.mjs`: 44/45 passed (1 pre-existing unrelated failure in `tests/candidate-eligibility.test.mjs:106` checking `STUDENT_EXPORT_COLUMNS` group names).
+  - `npx eslint` on all modified/created JS/JSX files: passed (`0` errors).
+  - `npx vite build`: compiled cleanly (`dist/` built in `11.61s`).
+  - Rendered preview (`chrome-devtools-mcp`) on `/student/register` (`1280x800` desktop & `375x812` mobile) and `/quick-register` (`375x812` mobile): verified `Gender *` radio group (`48px` tap targets, `0` horizontal overflow, selection state); `S001`, `S021`, `S025` remain `In progress` pending live signup/profile-save E2E verification.
+
+## QA-2026-12-04-Apply-Page-All-Vizag-Jobs-Header-CTA
+
+- Scope: S057 `/apply` (`src/pages/InstagramJobsPage.jsx`).
+- Change delivered:
+  - Added a `Click here for All Vizag Jobs` CTA link (`/jobs`, `min-h-11` touch target, `flex-wrap` container) directly beside the `Instagram Bio Openings` pill badge in the `/apply` header.
+  - Updated the header subtitle to explicitly clarify that `/apply` shows only Instagram bio openings and directs visitors to `/jobs` for all active Visakhapatnam listings.
+- Verification:
+  - `npx eslint src/pages/InstagramJobsPage.jsx`: passed (`0` errors).
+  - `npx vite build`: compiled cleanly (`dist/` built in `16.64s`).
+  - Rendered preview check on `http://localhost:4173/apply` (`chrome-devtools-mcp`): verified desktop (`1280x800`, badge and CTA aligned on same row, `44px` height, `0` horizontal overflow) and mobile (`375x812`, cleanly wrapped, `44px` touch target, `0` horizontal overflow), plus clicking `Click here for All Vizag Jobs` navigated to `/jobs`; `S057` remains `In progress` pending full end-to-end journey verification.
+
 ## QA-2026-12-03-Daily-Auto-Fetch-Queue-And-Dedupe-Fix
 
 - Scope: Daily automated career fetcher (`scripts/auto-company-careers.mjs`).
@@ -51,6 +100,19 @@
   - `node --test tests/company-career-fetch.test.mjs`: 70/70 subtests passed (68 existing + 2 new tests for SuccessFactors pagination/dates and >30d/archived title unblocking).
   - `npm run lint`: 0 errors, 0 warnings.
   - `npx vite build`: compiled cleanly in 2.84s.
+
+## QA-2026-12-03-Production-Bug-Fixer
+
+- Scope: Production database error queue `site_error_logs`, `scripts/bugs-queue.mjs`, `tests/bugs-queue.test.mjs`.
+- Queue state verified (`site_error_logs` on linked production project `fbyyfyhdglcpkhxskffj`):
+  - **0 `open` bugs** and **0 `investigating` bugs** (`67` `resolved`, `61` `ignored`; latest entry `2026-11-30` `Registration failed - push service error` on `/apply`, `ignored`).
+- Queue runner fix (`scripts/bugs-queue.mjs`, `tests/bugs-queue.test.mjs`):
+  - Fixed `node scripts/bugs-queue.mjs list` / `auto-fix` crashing with `TypeError: fetch failed` (`ECONNREFUSED 127.0.0.1:54321`) when `.env` / `.env.local` sets `SUPABASE_URL=http://127.0.0.1:54321` while local Supabase is stopped: added `isLocalSupabaseUrl`, `isNetworkFetchError`, `shouldUseRestClient`, and `runWithRestOrCli` so production runs fall back cleanly to `npx supabase db query --linked` (unless `--local` is explicitly passed).
+  - Hardened `runCliQuery` to pass SQL via a temporary `--file` (avoiding shell-quoting issues) and throw on CLI failures in write operations (`resolveBug`, `ignoreBug`, `batchUpdateBugs`) instead of returning silent fake success; added `--status` filtering support to `list`.
+  - Added unit coverage in `tests/bugs-queue.test.mjs` for `isLocalSupabaseUrl` and `isNetworkFetchError`.
+- Verification:
+  - `node scripts/bugs-queue.mjs list`, `node scripts/bugs-queue.mjs list --status investigating`, `node scripts/bugs-queue.mjs auto-fix`, `node scripts/bugs-queue.mjs all`: confirmed `0` open and `0` investigating bugs in `site_error_logs`.
+  - `node --test tests/bugs-queue.test.mjs tests/error-reporter.test.mjs tests/admin-bugs.test.mjs`: 3/3 test suites passed.
 
 ## QA-2026-12-03-Bulk-WhatsApp-Queue-And-VCard-Group-Contacts
 
@@ -1006,7 +1068,7 @@ Each route variant has its own row, including redirects and category screens. Dy
 
 | ID | Route | Functionality / E2E acceptance scenarios | Functional | Mobile UI | Evidence / defect |
 |---|---|---|---|---|---|
-| S001 | `/quick-register` | Complete quick candidate registration; validation, consent and duplicate submission handling | In progress | In progress | QA-2026-10-14-UI-Day6: mobile UI verified, full journey pending |
+| S001 | `/quick-register` | Complete quick candidate registration; required gender, validation, consent and duplicate submission handling | In progress | In progress | QA-2026-12-04: Added required `Gender *` radio selector and signup metadata/trigger persistence; rendered mobile preview verified, live signup E2E pending |
 | S002 | `/apply/:slug` | Load quick job and dynamic form; validate fields; submit; receipt; duplicate/closed/missing job and claim flow | In progress | In progress | QA-2026-10-14-UI-Day6: mobile UI verified, full journey pending |
 | S003 | `/quick-applications/claim` | Claim receipt after login; verify ownership, duplicate claim, invalid receipt and application association | In progress | In progress | QA-2026-10-14-UI-Day6: mobile UI verified, full journey pending |
 | S004 | `/admin/quick-jobs/new` | Create/edit quick job and dynamic fields; save; open public form and verify field changes | In progress | In progress | QA-2026-10-14-UI-Day10: mobile UI verified, full journey pending |
@@ -1026,14 +1088,14 @@ Each route variant has its own row, including redirects and category screens. Dy
 | S018 | `/employer/jobs/:jobId/edit` | Create/edit job; required fields, eligibility and apply mode; save and reload; publication visibility and ownership | In progress | In progress | QA-2026-10-14-UI-Day9: mobile UI verified, full journey pending |
 | S019 | `/employer/jobs/:jobId/applications` | Load candidates; advanced multi-dimensional filtering (experience, skills, availability, interview, notes, search); update pipeline/status/notes; schedule/cancel interview; resume access; communication (applicant Excel export hidden for employers); verify student sees updates | In progress | In progress | QA-2026-11-03-Employer-Candidate-Filters-Toolbar-Modernization: 5-column filter grid, quick-toggle badges, active filter dismiss chips, experience/availability screening; 23 tests passing |
 | S020 | `/student/login` | Sign in for correct role; invalid credentials; enabled OAuth/phone modes; return URL; sign out and session expiry | In progress | In progress | QA-2026-10-14-UI-Day3: mobile UI verified, full journey pending |
-| S021 | `/student/register` | Register account; required matching facts and consent; explicit experience/availability; duplicate account; profile-save failure/retry; persist full profile; shared roles across students; optional salary expectations; optional resume/CV attachment; campaign role query params (?role=delivery, ?role=telecaller); 1-click popular role pills; delivery partner assets, telecalling language cards, and sales & field marketing skill cards | In progress | In progress | QA-2026-10-24-Sales-Talent-Pool-And-Typo-Tolerance: sales & field marketing asset card added with quick toggles for direct sales, client acquisition, negotiation, bike and license; 195 tests passing; build & lint 0 errors |
+| S021 | `/student/register` | Register account; required matching facts (including gender) and consent; explicit experience/availability; duplicate account; profile-save failure/retry; persist full profile; shared roles across students; optional salary expectations; optional resume/CV attachment; campaign role query params (?role=delivery, ?role=telecaller); 1-click popular role pills; delivery partner assets, telecalling language cards, and sales & field marketing skill cards | In progress | In progress | QA-2026-12-04: Required `Gender *` radio selector on Step 1 + payload validation + signup metadata/trigger persistence; desktop/mobile rendered preview verified, live signup E2E pending |
 | S022 | `/student/forgot-password` | Request password reset; validate email; verify recovery message and reset link | In progress | In progress | UI continuation 2026-10-14: Student recovery pages: bottom navigation clearance and 44px return link |
 | S023 | `/student/reset-password` | Use valid/expired recovery link; validate matching passwords; sign in with new password | In progress | In progress | UI continuation 2026-10-14: Student recovery pages: bottom navigation clearance and 44px return link |
 | S024 | `/student` | Verify redirect destination, correct role guard, refresh and browser back | In progress | In progress | QA-2026-10-14-UI-Day4: mobile redirect verified, full journey pending |
 | S025 | `/student/profile` | Load, validate, edit and save profile; reload to verify persistence; resume upload, viewing signed URL and replacement; preferences and shared roles | In progress | In progress | QA-2026-10-23-Candidate-Resume: resume attachment status, signed URL viewing, and upload/replace integrated into profile form; affected persistence/E2E and mobile verification reopened/pending |
 | S026 | `/student/applied-jobs` | View own applications, counts, status and interview details; empty state; verify other users cannot access records; hiring progress card & transparency (applicant count >= 10 & employer activity trigger); funnel metrics and stage badges; Web Push notification opt-in banner and status change deep linking | In progress | In progress | QA-2026-10-25: Candidate hiring progress transparency unlocked (>50 apps & employer action) verified; Web Push opt-in banner and deep-link alert focusing added |
 | S027 | `/student/applications` | Verify redirect destination, correct role guard, refresh and browser back | In progress | In progress | QA-2026-10-14-UI-Day4: mobile redirect verified, full journey pending |
-| S028 | `/student/apply/:jobId` | Authenticate; eligibility/profile checks; resume upload or reuse; submit once; verify application in student and recruiter views; instant post-apply Web Push opt-in prompt card in success modal | In progress | In progress | QA-2026-10-25: Post-apply Web Push opt-in prompt card integrated into success modal with instant browser permission request and subscription persistence |
+| S028 | `/student/apply/:jobId` | Authenticate; eligibility/profile checks (including quick missing-gender/city/education popup); resume upload or reuse; submit once; verify application in student and recruiter views; instant post-apply Web Push opt-in prompt card in success modal | In progress | In progress | QA-2026-12-04: Added QuickMissingProfileModal for existing students missing gender/current_city/education_status; unit tests, lint & build passed, live authenticated E2E pending |
 | S029 | `/admin` | Verify redirect destination, correct role guard, refresh and browser back | In progress | In progress | UI continuation 2026-10-14: Admin control sizing/focus baseline; stacked job/blog form actions; SQL toggle layout; labelled job filters; bounded import report and detail grids |
 | S030 | `/admin/new` | Create/edit job; required fields, eligibility and apply mode; save and reload; publication visibility and ownership | In progress | In progress | UI continuation 2026-10-14: Admin control sizing/focus baseline; stacked job/blog form actions; SQL toggle layout; labelled job filters; bounded import report and detail grids |
 | S031 | `/admin/jobs` | List scoped jobs; search/filter; open edit and applicants; copy applicants to another job as Suitable Profiles; available lifecycle actions and counts; verify role boundaries; bell icon alert on new employer job submissions; expired job indicator and quick extend/clear actions | In progress | In progress | QA-2026-11-30-Copy-Job-Applicants-To-Another-Job: Added 🌟 Copy Applicants action on job cards and inside JobApplicantsModal; unit/wiring tests and build passed; browser E2E and mobile UI pending |
@@ -1062,7 +1124,7 @@ Each route variant has its own row, including redirects and category screens. Dy
 | S054 | `/disclaimer` | Read page; verify navigation, content and available contact/legal links | In progress | In progress | UI continuation 2026-10-14: Public content spacing and long-text wrapping; accessible Q&A modal; company actions and result wording |
 | S055 | `/companies` | Browse/search only approved companies with exact verified career pages; open exact-match VizagJobs listings or official careers; empty/error states | In progress | In progress | QA-2026-11-02-Verified-Companies-Student-Directory: verification enforced across live/cache/render boundaries; functional and mobile rendered retest reopened |
 | S056 | `/jobs` | Browse correct job category/source; search/filter/reset/page; correct counts; save, details and apply; empty/error/loading states | In progress | In progress | UI continuation 2026-10-14: Category listing hero shows supported controls only; fixed city is read-only; loading and empty-search reset actions; article wrapping |
-| S057 | `/apply` | Browse correct job category/source; search/filter/reset/page; correct counts; save, details and apply; empty/error/loading states | In progress | In progress | QA-2026-10-14-UI-Day5: mobile UI verified, full journey pending |
+| S057 | `/apply` | Browse correct job category/source; search/filter/reset/page; correct counts; save, details and apply; empty/error/loading states; top All Vizag Jobs CTA beside Instagram Bio Openings | In progress | In progress | QA-2026-12-04: Added top header `Click here for All Vizag Jobs` (`/jobs`) CTA beside `Instagram Bio Openings` and clarified Instagram-only scope; browser retest reopened |
 | S058 | `/jobs/latest` | Verify redirect destination, correct role guard, refresh and browser back | In progress | In progress | QA-2026-10-14-UI-Day5: mobile redirect verified, full journey pending |
 | S059 | `/saved-jobs` | Save/unsave listings; reload; empty list; open job; stale/unavailable saved job | In progress | In progress | QA-2026-10-14-UI-Day5: mobile UI verified, full journey pending |
 | S060 | `/jobs/it` | Browse correct job category/source; search/filter/reset/page; correct counts; save, details and apply; empty/error/loading states | In progress | In progress | UI continuation 2026-10-14: Category listing hero shows supported controls only; fixed city is read-only; loading and empty-search reset actions; article wrapping |
@@ -2170,6 +2232,7 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
 - Verification: `node --test tests/company-career-fetch.test.mjs` (68 passed, 0 failed) and `git diff --check` passed.
 - Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
 
+
 ## QA-2026-12-04-Hippo-Cloud-Live-Sync
 
 - Inspected 10 unapproved companies from Supabase (prioritizing IT & Software and major Vizag employers):
@@ -2223,4 +2286,12 @@ Remaining: authenticated journeys/ownership/persistence and exports, valid passw
     - **Tata Capital** (`e1f8b94c-4938-48eb-9480-b8fd09c38ee3`): `https://www.tatacapital.com/careers.html` is a static corporate overview without a public job feed or linked ATS (`careers.tatacapital.com` failed fetch; `tatacapital.darwinbox.in/ms/candidateapi/job/allJobs` returned HTTP 500 `Invalid subdomain: tatacapital`).
 - Updated native SmartRecruiters extractor & canonical URL resolver in [`supabase/functions/fetch-external-jobs/company-careers.ts`](file:///d:/School%20Project/VIzagJobs/supabase/functions/fetch-external-jobs/company-careers.ts), unit test in [`tests/company-career-fetch.test.mjs`](file:///d:/School%20Project/VIzagJobs/tests/company-career-fetch.test.mjs), defaults in [`src/services/adminCompanies.js`](file:///d:/School%20Project/VIzagJobs/src/services/adminCompanies.js) and [`scripts/lib/curated-companies.mjs`](file:///d:/School%20Project/VIzagJobs/scripts/lib/curated-companies.mjs), migration [`supabase/migrations/20261205024226_verified_swiggy_vizag_careers.sql`](file:///d:/School%20Project/VIzagJobs/supabase/migrations/20261205024226_verified_swiggy_vizag_careers.sql), and QA evidence in [`docs/qa/2026-11-01/company-career-verification.md`](file:///d:/School%20Project/VIzagJobs/docs/qa/2026-11-01/company-career-verification.md).
 - Verification: `node --test tests/company-career-fetch.test.mjs` (73 passed, 0 failed) and `git diff --check` passed.
+- Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
+
+## QA-2026-12-06-ASE-Technologies-Live-Sync
+
+- Verified and approved **ASE Technologies Official** (`9c30cb03-95ea-4a83-9fac-c7ad450d77e6`, `https://www.asetechnologies.in/careers.html#application-form`, replacing the stale synthesized placeholder `https://www.asetechnologiesofficial.com/careers`), extracting `3` active exact-city Visakhapatnam (`On-site · Visakhapatnam`) roles from its live Vite careers bundle (`/assets/careers-bkMC7O5d.js`): *B2B Sales Manager* (`Sales & Marketing`, `Full-Time`, `On-site`, `3-7 years`), *Business Development Manager* (`Sales & Marketing`, `Full-Time`, `On-site`, `1-3 years`), and *Business Development Associate* (`Sales & Marketing`, `Full-Time`, `On-site`, `Fresher`, 2025/2026 graduates eligibility).
+- Synced `public.companies` via two-step `UPDATE` (`verified_careers_url`, `is_directory_approved = true`, `is_active_for_scrape = true`) and verified anon REST visibility (`HTTP 200`, `is_directory_approved=true`, `is_active_for_scrape=true`, `verified_careers_url=careers_url`).
+- Added native Vite careers bundle extractor (`parseAseTechnologiesVizagJobs`) and canonical URL resolver in [`supabase/functions/fetch-external-jobs/company-careers.ts`](file:///d:/School%20Project/VIzagJobs/supabase/functions/fetch-external-jobs/company-careers.ts), unit test in [`tests/company-career-fetch.test.mjs`](file:///d:/School%20Project/VIzagJobs/tests/company-career-fetch.test.mjs), defaults in [`src/services/adminCompanies.js`](file:///d:/School%20Project/VIzagJobs/src/services/adminCompanies.js), [`scripts/lib/curated-companies.mjs`](file:///d:/School%20Project/VIzagJobs/scripts/lib/curated-companies.mjs), and [`scripts/enriched-companies.json`](file:///d:/School%20Project/VIzagJobs/scripts/enriched-companies.json), migration [`supabase/migrations/20261206110500_verified_ase_technologies_vizag_careers.sql`](file:///d:/School%20Project/VIzagJobs/supabase/migrations/20261206110500_verified_ase_technologies_vizag_careers.sql), and QA evidence in [`docs/qa/2026-11-01/company-career-verification.md`](file:///d:/School%20Project/VIzagJobs/docs/qa/2026-11-01/company-career-verification.md).
+- Verification: `node --test tests/company-career-fetch.test.mjs` (74 passed, 0 failed) and `git diff --check` passed.
 - Functional E2E: Not tested. Mobile UI: Not tested. Source and live extractor verification recorded separately.
