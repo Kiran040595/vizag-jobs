@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import SEO from '../components/SEO';
 import LoadingSpinner from '../components/LoadingSpinner';
 import AdminShell from '../components/admin/AdminShell';
@@ -837,6 +837,20 @@ export default function AdminExternalFetchPage() {
           Sign in as admin to fetch listings.
         </p>
       ) : null}
+
+      <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-cyan-200 bg-cyan-50/80 px-4 py-3 text-sm text-cyan-950 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs sm:text-sm">
+          <strong>LinkedIn Lead &amp; Proposal Mode:</strong> Daily LinkedIn automation extracts recruiter
+          emails, company names &amp; job descriptions for first-time review and sends proposals from{' '}
+          <span className="font-mono font-semibold">kiran@jobsinvizag.in</span> instead of auto-publishing.
+        </p>
+        <Link
+          to="/admin/linkedin-outreach"
+          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-cyan-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-cyan-700"
+        >
+          Open LinkedIn Outreach →
+        </Link>
+      </div>
 
       {!jobsLoading && existingJobs.length > 0 ? (
         <div className="mb-6 flex flex-wrap gap-3 text-xs font-semibold text-slate-600">

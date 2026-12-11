@@ -147,5 +147,9 @@ export const AUTOMATION_STATUS_LABELS = {
   skipped_pre_seo: { label: 'Skipped (before SEO)', className: 'bg-amber-100 text-amber-900 border-amber-200' },
   skipped_post_seo: { label: 'Skipped (after SEO)', className: 'bg-amber-100 text-amber-900 border-amber-200' },
   skipped_batch_duplicate: { label: 'Duplicate in batch', className: 'bg-slate-100 text-slate-800 border-slate-200' },
+  lead_pending_review: { label: 'New lead (review)', className: 'bg-blue-100 text-blue-900 border-blue-200' },
+  lead_whitelisted_emailed: { label: 'Whitelisted — emailed', className: 'bg-emerald-100 text-emerald-900 border-emerald-200' },
+  lead_whitelisted_cooldown: { label: 'Whitelisted — tracked', className: 'bg-cyan-100 text-cyan-900 border-cyan-200' },
+  lead_ignored: { label: 'Blocked / ignored', className: 'bg-slate-100 text-slate-700 border-slate-200' },
   cancelled: { label: 'Cancelled', className: 'bg-slate-100 text-slate-700 border-slate-200' },
 };

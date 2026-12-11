@@ -1,0 +1,1013 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import AdminShell from '../components/admin/AdminShell';
+import LinkedInLeadReviewCard from '../components/admin/LinkedInLeadReviewCard';
+import ProposalEmailModal from '../components/admin/ProposalEmailModal';
+import LoadingSpinner from '../components/LoadingSpinner';
+import SEO from '../components/SEO';
+import { useAdminAuth } from '../hooks/useAdminAuth';
+import { isWithinCooldown } from '../lib/linkedinLeadExtractor';
+import {
+  DEFAULT_FOLLOWUP_BODY,
+  DEFAULT_FOLLOWUP_SUBJECT,
+  DEFAULT_PROPOSAL_BODY,
+  DEFAULT_PROPOSAL_SUBJECT,
+} from '../lib/linkedinProposalTemplate';
+import {
+  fetchLinkedInLeads,
+  fetchOutreachEmails,
+  fetchOutreachSettings,
+  fetchWhitelistEntries,
+  ignoreOrBlockLead,
+  publishLeadToSite,
+  saveFetchedLinkedInJobsAsLeads,
+  saveOutreachSettings,
+  sendLinkedInProposal,
+  updateLinkedInLeadFields,
+  updateWhitelistEntry,
+  whitelistLeadDirectly,
+} from '../services/adminLinkedInOutreach';
+import { fetchExternalJobsBySource } from '../services/externalJobFetch';
+
+const PAGE_SIZE = 15;
+
+const REPLY_STATUS_OPTIONS = [
+  { value: 'awaiting_reply', label: 'Awaiting Reply', badge: 'bg-slate-100 text-slate-700 border-slate-200' },
+  { value: 'replied', label: 'Replied', badge: 'bg-sky-100 text-sky-900 border-sky-200' },
+  { value: 'onboarded', label: 'Onboarded Employer', badge: 'bg-emerald-100 text-emerald-900 border-emerald-200' },
+  { value: 'declined', label: 'Declined', badge: 'bg-rose-100 text-rose-800 border-rose-200' },
+];
+
+const formatDateTime = (value) => {
+  if (!value) return '—';
+  const d = new Date(value);
+  return Number.isNaN(d.getTime())
+    ? String(value)
+    : d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+};
+
+export default function AdminLinkedInOutreachPage() {
+  const { session } = useAdminAuth();
+  const [activeTab, setActiveTab] = useState('review'); // 'review' | 'whitelist' | 'emails'
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [actionError, setActionError] = useState('');
+
+  const [leads, setLeads] = useState([]);
+  const [whitelist, setWhitelist] = useState([]);
+  const [emailLogs, setEmailLogs] = useState([]);
+  const [settings, setSettings] = useState(null);
+
+  // Review Tab Filters
+  const [reviewFilter, setReviewFilter] = useState('has_email'); // 'all' | 'has_email' | 'no_email' | 'linkedin_posts' | 'linkedin_jobs' | 'ignored' | 'published_to_site'
+  const [reviewSearch, setReviewSearch] = useState('');
+  const [reviewPage, setReviewPage] = useState(1);
+  const [busyLeadId, setBusyLeadId] = useState('');
+
+  // Whitelist Tab Filters
+  const [whitelistStatusFilter, setWhitelistStatusFilter] = useState('whitelisted'); // 'whitelisted' | 'paused' | 'blocked' | 'all'
+  const [whitelistSearch, setWhitelistSearch] = useState('');
+  const [expandedWhitelistId, setExpandedWhitelistId] = useState('');
+  const [busyWhitelistId, setBusyWhitelistId] = useState('');
+
+  // Fetch Now State
+  const [fetchingChannel, setFetchingChannel] = useState('');
+
+  // Proposal Modal State
+  const [proposalModal, setProposalModal] = useState({
+    open: false,
+    mode: 'whitelist_and_send',
+    lead: null,
+    whitelistEntry: null,
+    email: '',
+    companyName: '',
+    jobTitle: '',
+    authorName: '',
+    sourceUrl: '',
+  });
+  const [proposalSending, setProposalSending] = useState(false);
+  const [proposalModalError, setProposalModalError] = useState('');
+
+  // Settings Form State
+  const [templateForm, setTemplateForm] = useState({
+    cooldown_days: 7,
+    default_subject: DEFAULT_PROPOSAL_SUBJECT,
+    default_body: DEFAULT_PROPOSAL_BODY,
+    followup_subject: DEFAULT_FOLLOWUP_SUBJECT,
+    followup_body: DEFAULT_FOLLOWUP_BODY,
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const [leadsRows, whitelistRows, emailRows, settingsRow] = await Promise.all([
+        fetchLinkedInLeads(),
+        fetchWhitelistEntries(),
+        fetchOutreachEmails(),
+        fetchOutreachSettings(),
+      ]);
+      setLeads(leadsRows);
+      setWhitelist(whitelistRows);
+      setEmailLogs(emailRows);
+      setSettings(settingsRow);
+      if (settingsRow) {
+        setTemplateForm({
+          cooldown_days: Number(settingsRow.cooldown_days ?? 7),
+          default_subject: settingsRow.default_subject || DEFAULT_PROPOSAL_SUBJECT,
+          default_body: settingsRow.default_body || DEFAULT_PROPOSAL_BODY,
+          followup_subject: settingsRow.followup_subject || DEFAULT_FOLLOWUP_SUBJECT,
+          followup_body: settingsRow.followup_body || DEFAULT_FOLLOWUP_BODY,
+        });
+      }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Could not load LinkedIn outreach data.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const stats = useMemo(() => {
+    const pendingLeads = leads.filter((l) => l.review_status === 'pending_review');
+    const pendingWithEmail = pendingLeads.filter((l) => Boolean(l.primary_email));
+    const whitelistedActive = whitelist.filter((w) => w.status === 'whitelisted');
+    const sentEmails = emailLogs.filter((e) => e.send_status === 'sent');
+    const trackedJobs = whitelistedActive.reduce((sum, w) => sum + Number(w.jobs_detected_count || 0), 0);
+    return {
+      pendingTotal: pendingLeads.length,
+      pendingWithEmail: pendingWithEmail.length,
+      whitelistedCount: whitelistedActive.length,
+      sentCount: sentEmails.length,
+      trackedJobs,
+    };
+  }, [leads, whitelist, emailLogs]);
+
+  const filteredLeads = useMemo(() => {
+    const term = reviewSearch.trim().toLowerCase();
+    return leads.filter((lead) => {
+      if (reviewFilter === 'ignored') {
+        if (lead.review_status !== 'ignored') return false;
+      } else if (reviewFilter === 'published_to_site') {
+        if (lead.review_status !== 'published_to_site') return false;
+      } else {
+        if (lead.review_status !== 'pending_review') return false;
+        if (reviewFilter === 'has_email' && !lead.primary_email) return false;
+        if (reviewFilter === 'no_email' && Boolean(lead.primary_email)) return false;
+        if (reviewFilter === 'linkedin_posts' && lead.source_kind !== 'linkedin_post') return false;
+        if (reviewFilter === 'linkedin_jobs' && lead.source_kind !== 'linkedin_job') return false;
+      }
+
+      if (!term) return true;
+      const haystack = [
+        lead.primary_email,
+        ...(Array.isArray(lead.extracted_emails) ? lead.extracted_emails : []),
+        lead.company_name,
+        lead.job_title,
+        lead.author_name,
+        lead.location,
+        lead.job_description,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(term);
+    });
+  }, [leads, reviewFilter, reviewSearch]);
+
+  const totalReviewPages = Math.max(1, Math.ceil(filteredLeads.length / PAGE_SIZE));
+  const safeReviewPage = Math.min(reviewPage, totalReviewPages);
+  const pageLeads = useMemo(() => {
+    const start = (safeReviewPage - 1) * PAGE_SIZE;
+    return filteredLeads.slice(start, start + PAGE_SIZE);
+  }, [filteredLeads, safeReviewPage]);
+
+  const filteredWhitelist = useMemo(() => {
+    const term = whitelistSearch.trim().toLowerCase();
+    return whitelist.filter((entry) => {
+      if (whitelistStatusFilter !== 'all' && entry.status !== whitelistStatusFilter) return false;
+      if (!term) return true;
+      return `${entry.company_name} ${entry.email} ${entry.reply_status} ${entry.notes || ''}`
+        .toLowerCase()
+        .includes(term);
+    });
+  }, [whitelist, whitelistStatusFilter, whitelistSearch]);
+
+  const leadsByWhitelistId = useMemo(() => {
+    const map = new Map();
+    for (const lead of leads) {
+      if (!lead.whitelist_id) continue;
+      if (!map.has(lead.whitelist_id)) map.set(lead.whitelist_id, []);
+      map.get(lead.whitelist_id).push(lead);
+    }
+    return map;
+  }, [leads]);
+
+  const emailsByWhitelistId = useMemo(() => {
+    const map = new Map();
+    for (const row of emailLogs) {
+      if (!row.whitelist_id) continue;
+      if (!map.has(row.whitelist_id)) map.set(row.whitelist_id, []);
+      map.get(row.whitelist_id).push(row);
+    }
+    return map;
+  }, [emailLogs]);
+
+  const handleFetchLinkedInLeads = async (channel) => {
+    if (!session?.access_token) {
+      setActionError('Admin session required to fetch LinkedIn leads.');
+      return;
+    }
+    setFetchingChannel(channel);
+    setNotice('');
+    setActionError('');
+    try {
+      const data = await fetchExternalJobsBySource(session.access_token, channel, { preset: 'general' });
+      const fetchedJobs = Array.isArray(data?.jobs) ? data.jobs : [];
+      const res = await saveFetchedLinkedInJobsAsLeads(fetchedJobs, session.access_token);
+      setNotice(
+        `${channel === 'linkedin_posts' ? 'LinkedIn Posts' : 'LinkedIn Jobs'}: fetched ${res.fetched}, saved ${res.savedPendingReview} for first-time review, matched ${res.matchedWhitelisted} whitelisted (${res.proposalsSent} emailed), skipped ${res.skippedDuplicates} duplicates.`,
+      );
+      await loadAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not fetch LinkedIn leads.');
+    } finally {
+      setFetchingChannel('');
+    }
+  };
+
+  const handleSaveLeadEdits = async (leadId, fields) => {
+    setBusyLeadId(leadId);
+    setNotice('');
+    setActionError('');
+    try {
+      const updated = await updateLinkedInLeadFields(leadId, fields);
+      setLeads((curr) => curr.map((l) => (l.id === updated.id ? updated : l)));
+      setNotice(`Saved edits for "${updated.job_title}" (${updated.company_name}).`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not save edits.');
+    } finally {
+      setBusyLeadId('');
+    }
+  };
+
+  const openProposalModalForLead = (lead) => {
+    setProposalModalError('');
+    setProposalModal({
+      open: true,
+      mode: 'whitelist_and_send',
+      lead,
+      whitelistEntry: null,
+      email: lead.primary_email || '',
+      companyName: lead.company_name || '',
+      jobTitle: lead.job_title || '',
+      authorName: lead.author_name || '',
+      sourceUrl: lead.source_url || '',
+    });
+  };
+
+  const openFollowupModalForWhitelist = (entry) => {
+    const tracked = leadsByWhitelistId.get(entry.id) || [];
+    const latestLead = tracked[0] || null;
+    setProposalModalError('');
+    setProposalModal({
+      open: true,
+      mode: 'manual',
+      lead: latestLead,
+      whitelistEntry: entry,
+      email: entry.email || '',
+      companyName: entry.company_name || '',
+      jobTitle: latestLead?.job_title || 'your latest hiring update',
+      authorName: latestLead?.author_name || '',
+      sourceUrl: latestLead?.source_url || '',
+    });
+  };
+
+  const handleSendProposalSubmit = async ({ toEmail, companyName, subject, body }) => {
+    setProposalSending(true);
+    setProposalModalError('');
+    setNotice('');
+    setActionError('');
+    try {
+      const res = await sendLinkedInProposal(session?.access_token, {
+        action: proposalModal.mode === 'manual' ? 'manual' : 'whitelist_and_send',
+        lead_id: proposalModal.lead?.id || null,
+        whitelist_id: proposalModal.whitelistEntry?.id || null,
+        to_email: toEmail,
+        company_name: companyName,
+        job_title: proposalModal.jobTitle,
+        author_name: proposalModal.authorName,
+        source_url: proposalModal.sourceUrl,
+        custom_subject: subject,
+        custom_body: body,
+        bypass_cooldown: proposalModal.mode === 'manual',
+      });
+      setProposalModal((prev) => ({ ...prev, open: false }));
+      setNotice(
+        res?.skipped_cooldown
+          ? `Whitelisted ${companyName}, skipped email due to cooldown.`
+          : `Proposal sent from kiran@jobsinvizag.in to ${toEmail} (${companyName})!`,
+      );
+      await loadAll();
+    } catch (err) {
+      setProposalModalError(err instanceof Error ? err.message : 'Could not send proposal email.');
+    } finally {
+      setProposalSending(false);
+    }
+  };
+
+  const handleWhitelistOnly = async (lead) => {
+    setBusyLeadId(lead.id);
+    setNotice('');
+    setActionError('');
+    try {
+      await whitelistLeadDirectly(lead, {
+        email: lead.primary_email,
+        companyName: lead.company_name,
+      });
+      setNotice(`Whitelisted ${lead.company_name} (${lead.primary_email}) without sending email yet.`);
+      await loadAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not whitelist company.');
+    } finally {
+      setBusyLeadId('');
+    }
+  };
+
+  const handlePublishLeadToSite = async (lead) => {
+    setBusyLeadId(lead.id);
+    setNotice('');
+    setActionError('');
+    try {
+      const { savedJob } = await publishLeadToSite(session?.access_token, lead, {
+        status: 'published',
+        runSeo: true,
+      });
+      setNotice(`Published "${savedJob.title}" to JobsInVizag.in (slug: ${savedJob.slug}).`);
+      await loadAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not publish lead to site.');
+    } finally {
+      setBusyLeadId('');
+    }
+  };
+
+  const handleIgnoreOrBlock = async (lead, block) => {
+    if (block) {
+      const ok = window.confirm(
+        `Block "${lead.company_name}"${lead.primary_email ? ` (${lead.primary_email})` : ''}? Future LinkedIn jobs from them will be auto-ignored.`,
+      );
+      if (!ok) return;
+    }
+    setBusyLeadId(lead.id);
+    setNotice('');
+    setActionError('');
+    try {
+      await ignoreOrBlockLead(lead, {
+        block,
+        email: lead.primary_email,
+        companyName: lead.company_name,
+      });
+      setNotice(block ? `Blocked ${lead.company_name} from outreach.` : `Ignored post "${lead.job_title}".`);
+      await loadAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not update lead.');
+    } finally {
+      setBusyLeadId('');
+    }
+  };
+
+  const handleWhitelistPatch = async (entryId, patch, successMsg) => {
+    setBusyWhitelistId(entryId);
+    setNotice('');
+    setActionError('');
+    try {
+      const updated = await updateWhitelistEntry(entryId, patch);
+      setWhitelist((curr) => curr.map((w) => (w.id === updated.id ? updated : w)));
+      if (successMsg) setNotice(successMsg);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not update company.');
+    } finally {
+      setBusyWhitelistId('');
+    }
+  };
+
+  const handleSaveSettings = async (event) => {
+    event.preventDefault();
+    setSavingSettings(true);
+    setNotice('');
+    setActionError('');
+    try {
+      const updated = await saveOutreachSettings(templateForm);
+      setSettings(updated);
+      setNotice('Saved proposal email templates & cooldown settings.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not save settings.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  return (
+    <AdminShell
+      title="LinkedIn Leads & Proposal Outreach"
+      description="Separate emails, company names & job descriptions before publishing. Review once, whitelist companies, send proposals from kiran@jobsinvizag.in, and track new jobs."
+    >
+      <SEO
+        title="LinkedIn Outreach & Leads | Vizag Jobs Admin"
+        description="Review LinkedIn job leads, whitelist recruiters, send proposals from kiran@jobsinvizag.in, and track new company openings."
+        canonical="/admin/linkedin-outreach"
+      />
+
+      {/* KPI Summary Cards */}
+      <section className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className="rounded-2xl border border-blue-200 bg-white p-3.5 shadow-sm">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">First-Time Review</p>
+          <p className="mt-1 text-2xl font-black text-blue-700">{stats.pendingTotal}</p>
+        </div>
+        <div className="rounded-2xl border border-emerald-200 bg-white p-3.5 shadow-sm">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Leads With Email</p>
+          <p className="mt-1 text-2xl font-black text-emerald-700">{stats.pendingWithEmail}</p>
+        </div>
+        <div className="rounded-2xl border border-cyan-200 bg-white p-3.5 shadow-sm">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Whitelisted</p>
+          <p className="mt-1 text-2xl font-black text-cyan-700">{stats.whitelistedCount}</p>
+        </div>
+        <div className="rounded-2xl border border-indigo-200 bg-white p-3.5 shadow-sm">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Tracked Jobs</p>
+          <p className="mt-1 text-2xl font-black text-indigo-700">{stats.trackedJobs}</p>
+        </div>
+        <div className="col-span-2 rounded-2xl border border-violet-200 bg-white p-3.5 shadow-sm sm:col-span-1">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Proposals Sent</p>
+          <p className="mt-1 text-2xl font-black text-violet-700">{stats.sentCount}</p>
+        </div>
+      </section>
+
+      {/* Fetch & DNS Hint Bar */}
+      <section className="mb-6 flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold text-slate-900">Fetch New LinkedIn Leads (Does Not Auto-Publish)</h2>
+          <p className="mt-0.5 text-xs text-slate-600">
+            Extracts emails, company names &amp; job descriptions into the review queue. Whitelisted companies
+            are tracked &amp; emailed from <strong>kiran@jobsinvizag.in</strong> automatically.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={Boolean(fetchingChannel)}
+            onClick={() => handleFetchLinkedInLeads('linkedin_posts')}
+            className="min-h-11 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {fetchingChannel === 'linkedin_posts' ? 'Fetching Posts…' : 'Fetch LinkedIn Posts'}
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(fetchingChannel)}
+            onClick={() => handleFetchLinkedInLeads('linkedin_jobs')}
+            className="min-h-11 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-sky-700 disabled:opacity-50"
+          >
+            {fetchingChannel === 'linkedin_jobs' ? 'Fetching Jobs…' : 'Fetch LinkedIn Jobs'}
+          </button>
+        </div>
+      </section>
+
+      {loadError ? (
+        <p role="alert" className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          {loadError}
+        </p>
+      ) : null}
+      {actionError ? (
+        <p role="alert" className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          {actionError}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" aria-live="polite" className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {notice}
+        </p>
+      ) : null}
+
+      {/* Primary Navigation Tabs */}
+      <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="LinkedIn outreach sections">
+        {[
+          { id: 'review', label: `First-Time Review (${stats.pendingTotal})` },
+          { id: 'whitelist', label: `Whitelisted & Job Tracker (${stats.whitelistedCount})` },
+          { id: 'emails', label: `Sent Proposals & Templates (${emailLogs.length})` },
+        ].map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-11 rounded-2xl border px-4 py-2 text-xs font-bold transition ${
+                active
+                  ? 'border-cyan-600 bg-cyan-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {loading ? (
+        <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center">
+          <LoadingSpinner label="Loading LinkedIn leads & outreach tracker..." />
+        </div>
+      ) : null}
+
+      {/* TAB 1: FIRST-TIME REVIEW QUEUE */}
+      {!loading && activeTab === 'review' ? (
+        <section>
+          <div className="mb-4 flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
+            <div className="flex flex-wrap gap-2">
+              {[
+                { id: 'has_email', label: `Has Email (${stats.pendingWithEmail})` },
+                { id: 'all', label: `All Pending (${stats.pendingTotal})` },
+                { id: 'no_email', label: 'No Email Found' },
+                { id: 'linkedin_posts', label: 'Posts' },
+                { id: 'linkedin_jobs', label: 'Jobs' },
+                { id: 'published_to_site', label: 'Published' },
+                { id: 'ignored', label: 'Ignored / Blocked' },
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => {
+                    setReviewFilter(pill.id);
+                    setReviewPage(1);
+                  }}
+                  className={`min-h-11 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                    reviewFilter === pill.id
+                      ? 'border-blue-600 bg-blue-600 text-white'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="w-full lg:max-w-xs">
+              <label htmlFor="review-search-input" className="block text-xs font-semibold text-slate-700">
+                Search leads
+              </label>
+              <input
+                id="review-search-input"
+                type="search"
+                value={reviewSearch}
+                onChange={(e) => {
+                  setReviewSearch(e.target.value);
+                  setReviewPage(1);
+                }}
+                placeholder="Email, company, role, keyword..."
+                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
+              />
+            </div>
+          </div>
+
+          {pageLeads.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
+              No LinkedIn leads match this filter yet. Click <strong>Fetch LinkedIn Posts</strong> or wait for the
+              daily automation run.
+            </div>
+          ) : (
+            <ul className="space-y-4">
+              {pageLeads.map((lead) => (
+                <LinkedInLeadReviewCard
+                  key={lead.id}
+                  lead={lead}
+                  busy={busyLeadId === lead.id}
+                  onSaveEdits={handleSaveLeadEdits}
+                  onOpenProposalModal={openProposalModalForLead}
+                  onWhitelistOnly={handleWhitelistOnly}
+                  onPublishToSite={handlePublishLeadToSite}
+                  onIgnore={(item) => handleIgnoreOrBlock(item, false)}
+                  onBlock={(item) => handleIgnoreOrBlock(item, true)}
+                />
+              ))}
+            </ul>
+          )}
+
+          {totalReviewPages > 1 ? (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs font-semibold text-slate-700">
+              <span>
+                Page {safeReviewPage} of {totalReviewPages} ({filteredLeads.length} leads)
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={safeReviewPage <= 1}
+                  onClick={() => setReviewPage((p) => Math.max(1, p - 1))}
+                  className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={safeReviewPage >= totalReviewPages}
+                  onClick={() => setReviewPage((p) => Math.min(totalReviewPages, p + 1))}
+                  className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* TAB 2: WHITELISTED COMPANIES & TRACKED JOBS */}
+      {!loading && activeTab === 'whitelist' ? (
+        <section>
+          <div className="mb-4 flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
+            <div className="flex flex-wrap gap-2">
+              {[
+                { id: 'whitelisted', label: 'Whitelisted' },
+                { id: 'paused', label: 'Paused' },
+                { id: 'blocked', label: 'Blocked' },
+                { id: 'all', label: 'All' },
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setWhitelistStatusFilter(pill.id)}
+                  className={`min-h-11 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+                    whitelistStatusFilter === pill.id
+                      ? 'border-cyan-600 bg-cyan-600 text-white'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+            <div className="w-full lg:max-w-xs">
+              <label htmlFor="whitelist-search-input" className="block text-xs font-semibold text-slate-700">
+                Search companies or emails
+              </label>
+              <input
+                id="whitelist-search-input"
+                type="search"
+                value={whitelistSearch}
+                onChange={(e) => setWhitelistSearch(e.target.value)}
+                placeholder="Company, email, status..."
+                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
+              />
+            </div>
+          </div>
+
+          {filteredWhitelist.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
+              No companies in this list yet. Whitelist a lead from the <strong>First-Time Review</strong> tab.
+            </div>
+          ) : (
+            <ul className="space-y-3">
+              {filteredWhitelist.map((entry) => {
+                const trackedJobs = leadsByWhitelistId.get(entry.id) || [];
+                const sentHistory = emailsByWhitelistId.get(entry.id) || [];
+                const isExpanded = expandedWhitelistId === entry.id;
+                const cooldownDays = Number(settings?.cooldown_days ?? 7);
+                const inCooldown = isWithinCooldown(entry.last_proposal_sent_at, cooldownDays);
+                const isBusy = busyWhitelistId === entry.id;
+
+                return (
+                  <li key={entry.id} className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-base font-black text-slate-950">{entry.company_name}</h3>
+                          <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-900">
+                            {entry.email}
+                          </span>
+                          {inCooldown ? (
+                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                              {cooldownDays}d Cooldown Active
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
+                          <span>
+                            Jobs tracked: <strong className="text-slate-900">{entry.jobs_detected_count || trackedJobs.length}</strong>
+                          </span>
+                          <span>
+                            Proposals sent: <strong className="text-slate-900">{entry.proposals_sent_count || 0}</strong>
+                          </span>
+                          <span>Last job: {formatDateTime(entry.last_job_detected_at)}</span>
+                          <span>Last emailed: {formatDateTime(entry.last_proposal_sent_at)}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label={`Reply status for ${entry.company_name}`}
+                          value={entry.reply_status || 'awaiting_reply'}
+                          disabled={isBusy}
+                          onChange={(e) =>
+                            handleWhitelistPatch(
+                              entry.id,
+                              { reply_status: e.target.value },
+                              `Updated reply status for ${entry.company_name}.`,
+                            )
+                          }
+                          className="h-11 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800"
+                        >
+                          {REPLY_STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+
+                        {entry.status === 'whitelisted' ? (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => openFollowupModalForWhitelist(entry)}
+                            className="min-h-11 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            Send Follow-up
+                          </button>
+                        ) : null}
+
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleWhitelistPatch(
+                              entry.id,
+                              { status: entry.status === 'whitelisted' ? 'paused' : 'whitelisted' },
+                              `${entry.company_name} marked as ${entry.status === 'whitelisted' ? 'paused' : 'whitelisted'}.`,
+                            )
+                          }
+                          className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          {entry.status === 'whitelisted' ? 'Pause' : 'Whitelist'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setExpandedWhitelistId(isExpanded ? '' : entry.id)}
+                          className="min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                        >
+                          {isExpanded ? 'Hide Tracker' : `History (${trackedJobs.length} jobs · ${sentHistory.length} mails)`}
+                        </button>
+                      </div>
+                    </div>
+
+                    {isExpanded ? (
+                      <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 md:grid-cols-2">
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                            Tracked LinkedIn Jobs ({trackedJobs.length})
+                          </h4>
+                          {trackedJobs.length === 0 ? (
+                            <p className="mt-2 text-xs text-slate-500">No linked job posts recorded yet.</p>
+                          ) : (
+                            <ul className="mt-2 space-y-2">
+                              {trackedJobs.map((job) => (
+                                <li key={job.id} className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-bold text-slate-900">{job.job_title}</span>
+                                    <span className="text-[11px] text-slate-500">{formatDateTime(job.fetched_at)}</span>
+                                  </div>
+                                  <div className="mt-1 flex flex-wrap gap-3">
+                                    {job.source_url ? (
+                                      <a
+                                        href={job.source_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="font-semibold text-cyan-700 hover:underline"
+                                      >
+                                        View Post ↗
+                                      </a>
+                                    ) : null}
+                                    {!job.published_job_id ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handlePublishLeadToSite(job)}
+                                        className="font-semibold text-blue-700 hover:underline"
+                                      >
+                                        Publish to Site
+                                      </button>
+                                    ) : (
+                                      <span className="font-semibold text-emerald-700">Published ✓</span>
+                                    )}
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                            Proposal Email Log ({sentHistory.length})
+                          </h4>
+                          {sentHistory.length === 0 ? (
+                            <p className="mt-2 text-xs text-slate-500">No emails sent yet.</p>
+                          ) : (
+                            <ul className="mt-2 space-y-2">
+                              {sentHistory.map((mail) => (
+                                <li key={mail.id} className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                        mail.send_status === 'sent'
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : mail.send_status === 'failed'
+                                            ? 'bg-rose-100 text-rose-800'
+                                            : 'bg-amber-100 text-amber-800'
+                                      }`}
+                                    >
+                                      {mail.send_status}
+                                    </span>
+                                    <span className="text-[11px] text-slate-500">{formatDateTime(mail.sent_at)}</span>
+                                  </div>
+                                  <p className="mt-1 font-semibold text-slate-900">{mail.subject}</p>
+                                  {mail.error_message ? (
+                                    <p className="mt-1 text-[11px] text-rose-700">{mail.error_message}</p>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
+      {/* TAB 3: SENT PROPOSALS & TEMPLATE SETTINGS */}
+      {!loading && activeTab === 'emails' ? (
+        <section className="grid gap-6 lg:grid-cols-2">
+          <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+            <h2 className="text-base font-black text-slate-950">Recent Proposal Email Activity</h2>
+            <p className="mt-0.5 text-xs text-slate-600">
+              All proposals and automated follow-ups sent from <strong>kiran@jobsinvizag.in</strong>.
+            </p>
+
+            {emailLogs.length === 0 ? (
+              <p className="mt-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                No proposal emails logged yet.
+              </p>
+            ) : (
+              <ul className="mt-4 max-h-[640px] space-y-2.5 overflow-y-auto pr-1">
+                {emailLogs.map((log) => (
+                  <li key={log.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            log.send_status === 'sent'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : log.send_status === 'failed'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {log.send_status}
+                        </span>
+                        <span className="font-bold text-slate-900">
+                          {log.whitelist?.company_name || log.to_email}
+                        </span>
+                        <span className="text-slate-500">→ {log.to_email}</span>
+                      </div>
+                      <span className="text-[11px] text-slate-500">{formatDateTime(log.sent_at)}</span>
+                    </div>
+                    <p className="mt-1.5 font-semibold text-slate-800">{log.subject}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">Trigger: {log.trigger_type}</p>
+                    {log.error_message ? (
+                      <p className="mt-1 text-[11px] text-rose-700">{log.error_message}</p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <form onSubmit={handleSaveSettings} className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+            <h2 className="text-base font-black text-slate-950">Proposal Templates &amp; Cooldown</h2>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Placeholders: <code>{'{{company_name}}'}</code>, <code>{'{{job_title}}'}</code>,{' '}
+              <code>{'{{post_url}}'}</code>.
+            </p>
+
+            <div className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700" htmlFor="cooldown-days">
+                  Auto-Follow-Up Cooldown (days)
+                </label>
+                <input
+                  id="cooldown-days"
+                  type="number"
+                  min={0}
+                  max={90}
+                  value={templateForm.cooldown_days}
+                  onChange={(e) =>
+                    setTemplateForm((f) => ({ ...f, cooldown_days: Number(e.target.value) || 0 }))
+                  }
+                  className="mt-1 h-11 w-32 rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700" htmlFor="default-subject">
+                  First-Time Proposal Subject
+                </label>
+                <input
+                  id="default-subject"
+                  type="text"
+                  required
+                  value={templateForm.default_subject}
+                  onChange={(e) => setTemplateForm((f) => ({ ...f, default_subject: e.target.value }))}
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700" htmlFor="default-body">
+                  First-Time Proposal Body
+                </label>
+                <textarea
+                  id="default-body"
+                  rows={7}
+                  required
+                  value={templateForm.default_body}
+                  onChange={(e) => setTemplateForm((f) => ({ ...f, default_body: e.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-xs leading-5"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700" htmlFor="followup-subject">
+                  Whitelisted New-Job Follow-up Subject
+                </label>
+                <input
+                  id="followup-subject"
+                  type="text"
+                  required
+                  value={templateForm.followup_subject}
+                  onChange={(e) => setTemplateForm((f) => ({ ...f, followup_subject: e.target.value }))}
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700" htmlFor="followup-body">
+                  Whitelisted New-Job Follow-up Body
+                </label>
+                <textarea
+                  id="followup-body"
+                  rows={6}
+                  required
+                  value={templateForm.followup_body}
+                  onChange={(e) => setTemplateForm((f) => ({ ...f, followup_body: e.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-xs leading-5"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="min-h-11 rounded-xl bg-cyan-600 px-5 py-2 text-xs font-bold text-white hover:bg-cyan-700 disabled:opacity-50"
+              >
+                {savingSettings ? 'Saving…' : 'Save Templates & Cooldown'}
+              </button>
+            </div>
+          </form>
+        </section>
+      ) : null}
+
+      <ProposalEmailModal
+        open={proposalModal.open}
+        mode={proposalModal.mode}
+        initialEmail={proposalModal.email}
+        initialCompany={proposalModal.companyName}
+        jobTitle={proposalModal.jobTitle}
+        authorName={proposalModal.authorName}
+        sourceUrl={proposalModal.sourceUrl}
+        settings={settings}
+        sending={proposalSending}
+        error={proposalModalError}
+        onClose={() => setProposalModal((prev) => ({ ...prev, open: false }))}
+        onSubmit={handleSendProposalSubmit}
+      />
+    </AdminShell>
+  );
+}

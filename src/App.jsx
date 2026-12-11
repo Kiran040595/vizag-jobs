@@ -17,6 +17,7 @@ import AdminLoginPage from './pages/AdminLoginPage';
 import AdminNewJobPage from './pages/AdminNewJobPage';
 import AdminJobsPage from './pages/AdminJobsPage';
 import AdminExternalFetchPage from './pages/AdminExternalFetchPage';
+import AdminLinkedInOutreachPage from './pages/AdminLinkedInOutreachPage';
 import AdminEditJobPage from './pages/AdminEditJobPage';
 import AdminJobApplicationsPage from './pages/AdminJobApplicationsPage';
 import AdminBlogListPage from './pages/AdminBlogListPage';
@@ -141,6 +142,14 @@ function App() {
         element={(
           <AdminRoute>
             <AdminExternalFetchPage />
+          </AdminRoute>
+        )}
+      />
+      <Route
+        path="/admin/linkedin-outreach"
+        element={(
+          <AdminRoute>
+            <AdminLinkedInOutreachPage />
           </AdminRoute>
         )}
       />

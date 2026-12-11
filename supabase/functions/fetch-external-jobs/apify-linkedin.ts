@@ -44,6 +44,9 @@ export type ApifyExtractedJob = {
   from_linkedin_content_24h?: boolean;
   source_kind?: 'linkedin_post' | 'linkedin_job' | 'naukri';
   linkedin_post_text?: string | null;
+  author_hint?: string | null;
+  author_linkedin_url?: string | null;
+  company_linkedin_url?: string | null;
   needs_review?: boolean;
   is_likely_hiring_post?: boolean;
 };
@@ -52,6 +55,7 @@ export type ApifyLinkedInContentPost = {
   post_text: string;
   post_url: string | null;
   author_hint: string | null;
+  author_linkedin_url?: string | null;
   from_content_feed_24h?: boolean;
   posted_phrase?: string | null;
 };
@@ -359,6 +363,25 @@ function normalizeJobViewUrl(raw: string | null): string | null {
   }
 }
 
+function extractCompanyLinkedinUrl(item: Record<string, unknown>): string | null {
+  const direct = firstString(item, ['companyUrl', 'company_url', 'companyLinkedinUrl']);
+  if (direct?.includes('linkedin.com')) return direct;
+  if (item.companyDetails && typeof item.companyDetails === 'object') {
+    const nested = firstString(item.companyDetails as Record<string, unknown>, ['url', 'linkedinUrl', 'companyUrl']);
+    if (nested?.includes('linkedin.com')) return nested;
+  }
+  return null;
+}
+
+function extractAuthorLinkedinUrl(item: Record<string, unknown>): string | null {
+  if (item.author && typeof item.author === 'object') {
+    const nested = firstString(item.author as Record<string, unknown>, ['linkedinUrl', 'profileUrl', 'url', 'authorUrl']);
+    if (nested?.includes('linkedin.com')) return nested;
+  }
+  const direct = firstString(item, ['authorUrl', 'authorProfileUrl', 'authorLinkedinUrl']);
+  return direct?.includes('linkedin.com') ? direct : null;
+}
+
 export function apifyItemsToLinkedInJobs(
   items: Record<string, unknown>[],
   scrapedAt: string,
@@ -456,6 +479,7 @@ export function apifyItemsToLinkedInJobs(
       scraped_at: scrapedAt,
       from_linkedin_content_24h: true,
       source_kind: 'linkedin_job',
+      company_linkedin_url: extractCompanyLinkedinUrl(item),
       needs_review: true,
       is_likely_hiring_post: false,
     });
@@ -646,6 +670,7 @@ export function apifyItemsToLinkedInPosts(
     posts.push({
       post_text: text,
       post_url: post_url?.includes('linkedin.com') ? post_url : null,
+      author_linkedin_url: extractAuthorLinkedinUrl(item),
       author_hint:
         (item.author && typeof item.author === 'object'
           ? firstString(item.author as Record<string, unknown>, ['name', 'info', 'headline'])

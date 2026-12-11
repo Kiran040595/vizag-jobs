@@ -15,6 +15,7 @@ const navItems = [
   { label: 'Student registrations', to: '/admin/students' },
   { label: '🎉 Placements & Hires', to: '/admin/placements' },
   { label: 'Fetch external jobs', to: '/admin/fetch' },
+  { label: 'LinkedIn Outreach', to: '/admin/linkedin-outreach' },
   { label: 'Blog posts', to: '/admin/blog' },
   { label: 'New post', to: '/admin/blog/new' },
   { label: 'Site feedback', to: '/admin/feedback' },

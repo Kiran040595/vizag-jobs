@@ -6,6 +6,11 @@ const STATUS_LABELS: Record<string, string> = {
   skipped_pre_seo: 'Skipped (before SEO)',
   skipped_post_seo: 'Skipped (after SEO)',
   skipped_batch_duplicate: 'Duplicate in batch',
+  lead_pending_review: 'New lead (first-time review)',
+  lead_whitelisted_emailed: 'Whitelisted — proposal sent',
+  lead_whitelisted_cooldown: 'Whitelisted — tracked (cooldown)',
+  lead_ignored: 'Blocked / ignored',
+  cancelled: 'Cancelled',
   cancelled: 'Cancelled',
 };
 
@@ -44,28 +49,40 @@ export function buildAutomationSummaryEmail(
   const stats = report?.stats || {};
   const jobs = Array.isArray(report?.jobs) ? report.jobs : [];
   const savedPending = stats.savedPending ?? 0;
+  const leadsSaved = stats.leadsSaved ?? 0;
+  const whitelistedMatched = stats.whitelistedMatched ?? 0;
+  const proposalsSent = stats.proposalsSent ?? 0;
+  const proposalsSkippedCooldown = stats.proposalsSkippedCooldown ?? 0;
   const published = stats.published ?? 0;
   const defaultAdminUrl =
-    savedPending > 0
-      ? 'https://jobsinvizag.in/admin/fetch#pending-linkedin'
-      : 'https://jobsinvizag.in/admin/fetch';
+    leadsSaved > 0 || whitelistedMatched > 0
+      ? 'https://jobsinvizag.in/admin/linkedin-outreach'
+      : savedPending > 0
+        ? 'https://jobsinvizag.in/admin/fetch#pending-linkedin'
+        : 'https://jobsinvizag.in/admin/fetch';
   const adminUrl = options.adminUrl || defaultAdminUrl;
   const startedAt = report?.startedAt ? new Date(report.startedAt) : new Date();
   const finishedAt = report?.finishedAt ? new Date(report.finishedAt) : new Date();
 
   const channelLabel = report?.channelLabel || report?.channel || 'Naukri';
   const outcomeSummary =
-    savedPending > 0 && published === 0
-      ? `${savedPending} pending approval`
-      : savedPending > 0
-        ? `${published} published, ${savedPending} pending`
-        : `${published} published`;
+    leadsSaved > 0 || whitelistedMatched > 0
+      ? `${leadsSaved} new lead(s), ${whitelistedMatched} whitelisted (${proposalsSent} emailed)`
+      : savedPending > 0 && published === 0
+        ? `${savedPending} pending approval`
+        : savedPending > 0
+          ? `${published} published, ${savedPending} pending`
+          : `${published} published`;
   const subject = `${channelLabel} automation: ${outcomeSummary} / ${stats.fetched ?? jobs.length} fetched — ${startedAt.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}`;
 
   const summaryLines = [
     `Fetched: ${stats.fetched ?? jobs.length}`,
     `Queued: ${stats.queued ?? 0}`,
     ...(savedPending > 0 ? [`Pending admin approval: ${savedPending}`] : []),
+    ...(leadsSaved > 0 ? [`New leads for first-time review: ${leadsSaved}`] : []),
+    ...(whitelistedMatched > 0 ? [`Whitelisted company jobs tracked: ${whitelistedMatched}`] : []),
+    ...(proposalsSent > 0 ? [`Proposals sent from kiran@jobsinvizag.in: ${proposalsSent}`] : []),
+    ...(proposalsSkippedCooldown > 0 ? [`Proposals skipped (7d cooldown): ${proposalsSkippedCooldown}`] : []),
     ...(published > 0 || savedPending === 0 ? [`Published: ${published}`] : []),
     `Skipped (pre-SEO): ${stats.skippedPreSeo ?? 0}`,
     `Skipped (batch duplicate): ${stats.skippedBatchDuplicate ?? 0}`,
@@ -151,7 +168,7 @@ export function buildAutomationSummaryEmail(
         </tbody>
       </table>
       <p style="margin:24px 0 0;font-size:13px;">
-        <a href="${escapeHtml(adminUrl)}" style="color:#0891b2;font-weight:600;">${savedPending > 0 ? 'Review &amp; approve pending LinkedIn jobs' : 'Open admin fetch page'}</a>
+        <a href="${escapeHtml(adminUrl)}" style="color:#0891b2;font-weight:600;">${leadsSaved > 0 || whitelistedMatched > 0 ? 'Review new LinkedIn leads &amp; outreach' : savedPending > 0 ? 'Review &amp; approve pending LinkedIn jobs' : 'Open admin fetch page'}</a>
       </p>
     </div>
   </div>

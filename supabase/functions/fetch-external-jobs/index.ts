@@ -1,5 +1,9 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.8';
 import {
+  extractEmailsFromText,
+  extractPhonesFromText,
+} from '../_shared/linkedin-lead-extractor.ts';
+import {
   apifyErrorsBlockFirecrawlFallback,
   discoverLinkedInViaApify,
   getApifyToken,
@@ -99,6 +103,13 @@ type ExtractedJob = {
   is_likely_hiring_post?: boolean;
   linkedin_post_preset?: string | null;
   linkedin_post_preset_label?: string | null;
+  author_hint?: string | null;
+  author_name?: string | null;
+  author_linkedin_url?: string | null;
+  company_linkedin_url?: string | null;
+  extracted_emails?: string[];
+  primary_email?: string | null;
+  extracted_phones?: string[];
   category?: string | null;
 };
 
@@ -106,6 +117,7 @@ type LinkedInContentPost = {
   post_text: string;
   post_url: string | null;
   author_hint: string | null;
+  author_linkedin_url?: string | null;
   /** True when post text came from LinkedIn content search with datePosted=past-24h. */
   from_content_feed_24h?: boolean;
 };
@@ -149,6 +161,13 @@ type SiteJobRecord = {
   is_likely_hiring_post?: boolean;
   linkedin_post_preset?: string | null;
   linkedin_post_preset_label?: string | null;
+  author_hint?: string | null;
+  author_name?: string | null;
+  author_linkedin_url?: string | null;
+  company_linkedin_url?: string | null;
+  extracted_emails?: string[];
+  primary_email?: string | null;
+  extracted_phones?: string[];
   json_ld?: Record<string, unknown> | null;
   seo_meta?: {
     json_ld?: Record<string, unknown> | null;
@@ -1434,6 +1453,8 @@ function linkedInPostToExtractedJob(
     linkedin_post_text: post.post_text,
     needs_review: true,
     is_likely_hiring_post: true,
+    author_hint: post.author_hint ?? null,
+    author_linkedin_url: post.author_linkedin_url ?? null,
   };
 }
 
@@ -1474,6 +1495,7 @@ async function geminiParseLinkedInPostBatch(
     `- salary: CTC/LPA text if present, else null\n` +
     `- summary: one line with skills and apply method (WhatsApp/phone/link)\n` +
     `- apply_url: HTTPS post URL when given, else null\n` +
+    `- contact_emails: array of recruiter/company email addresses found in the post (empty array if none)\n` +
     `- posted_at: ISO 8601 UTC from relative age in text, or REFERENCE_TIME when from_past_24h_feed is true and no age is visible\n` +
     `Omit posts that are not job/hiring related.\n\n` +
     `POSTS_JSON:\n${JSON.stringify(items)}`;
@@ -1497,6 +1519,7 @@ async function geminiParseLinkedInPostBatch(
                 experience: { type: 'STRING' },
                 location: { type: 'STRING' },
                 salary: { type: 'STRING' },
+                contact_emails: { type: 'ARRAY', items: { type: 'STRING' } },
                 summary: { type: 'STRING' },
                 apply_url: { type: 'STRING' },
                 posted_at: { type: 'STRING' },
@@ -1526,6 +1549,7 @@ async function geminiParseLinkedInPostBatch(
       location?: string;
       salary?: string;
       summary?: string;
+      contact_emails?: string[];
       apply_url?: string;
       posted_at?: string;
     }>;
@@ -1582,6 +1606,13 @@ async function geminiParseLinkedInPostBatch(
       linkedin_post_text: post.post_text,
       needs_review: true,
       is_likely_hiring_post: true,
+      author_hint: post.author_hint ?? null,
+      author_linkedin_url: post.author_linkedin_url ?? null,
+      extracted_emails: extractEmailsFromText(
+        ...(Array.isArray(row.contact_emails) ? row.contact_emails : []),
+        applyUrl,
+        post.post_text,
+      ),
     });
   }
 
@@ -2047,6 +2078,28 @@ function toSiteJobRecord(raw: ExtractedJob, referenceIso: string): SiteJobRecord
     source_url: raw.source_url,
     skills: isLinkedInPost ? [] : extractNaukriSkills(md),
     company_logo_url: isLinkedInPost ? null : extractCompanyLogoUrl(md),
+    author_name: raw.author_name ?? raw.author_hint ?? null,
+    author_linkedin_url: raw.author_linkedin_url ?? null,
+    company_linkedin_url: raw.company_linkedin_url ?? null,
+    extracted_emails: extractEmailsFromText(
+      ...(Array.isArray(raw.extracted_emails) ? raw.extracted_emails : []),
+      raw.apply_url,
+      md,
+      raw.summary,
+    ),
+    primary_email:
+      extractEmailsFromText(
+        ...(Array.isArray(raw.extracted_emails) ? raw.extracted_emails : []),
+        raw.apply_url,
+        md,
+        raw.summary,
+      )[0] ?? null,
+    extracted_phones: extractPhonesFromText(
+      ...(Array.isArray(raw.extracted_phones) ? raw.extracted_phones : []),
+      raw.apply_url,
+      md,
+      raw.summary,
+    ),
     status: 'draft',
     is_featured: false,
     source_kind: raw.source_kind ?? (sourceName === 'naukri.com' ? 'naukri' : 'linkedin_job'),

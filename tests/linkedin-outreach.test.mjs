@@ -1,0 +1,329 @@
+/**
+ * Unit & integration tests for LinkedIn lead extraction, whitelisting,
+ * proposal email templates, 7-day cooldown, and batch processing.
+ *
+ * Run with: node --test tests/linkedin-outreach.test.mjs
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  extractEmailsFromText,
+  extractLinkedInLeadFromJob,
+  extractPhonesFromText,
+  findMatchingWhitelistEntry,
+  isValidEmailAddress,
+  isWithinCooldown,
+  normalizeCompanyKey,
+} from '../src/lib/linkedinLeadExtractor.js';
+import {
+  buildProposalEmailHtml,
+  DEFAULT_PROPOSAL_BODY,
+  DEFAULT_PROPOSAL_SUBJECT,
+  renderProposalTemplate,
+} from '../src/lib/linkedinProposalTemplate.js';
+import { processLinkedInLeadsBatch } from '../scripts/lib/pipeline-leads.mjs';
+
+describe('linkedinLeadExtractor', () => {
+  it('extracts valid recruiter emails and filters out noise/noreply/assets', () => {
+    const postText = `
+      We are hiring Python Developers in Visakhapatnam!
+      Send resume to HR.Vizag@AcmeTech.in, mailto:careers@acmetech.in.
+      Do not reply to noreply@linkedin.com or test@example.com or icon@2x.png or kiran@jobsinvizag.in.
+    `;
+    assert.deepEqual(extractEmailsFromText(postText), [
+      'hr.vizag@acmetech.in',
+      'careers@acmetech.in',
+    ]);
+    assert.equal(isValidEmailAddress('hr@company.co.in'), true);
+    assert.equal(isValidEmailAddress('noreply@company.com'), false);
+    assert.equal(isValidEmailAddress('logo@2x.png'), false);
+  });
+
+  it('extracts and normalizes Indian mobile numbers', () => {
+    const phones = extractPhonesFromText('WhatsApp CV on +91 98480 12345 or 9848012345 or 91234-56789');
+    assert.deepEqual(phones, ['+919848012345', '+919123456789']);
+  });
+
+  it('normalizes company names for repeat matching and rejects placeholders', () => {
+    assert.equal(normalizeCompanyKey('Acme Tech Solutions Pvt. Ltd.'), 'acme tech solutions');
+    assert.equal(normalizeCompanyKey('Acme Tech Solutions Private Limited'), 'acme tech solutions');
+    assert.equal(normalizeCompanyKey('Unknown'), '');
+    assert.equal(normalizeCompanyKey('Employer name shared during interview'), '');
+  });
+
+  it('separates email, company, title, description, and author from fetched LinkedIn job', () => {
+    const lead = extractLinkedInLeadFromJob({
+      title: 'React Developer',
+      company: 'Coastal Infotech Pvt Ltd',
+      location: 'Visakhapatnam',
+      experience: '1-3 years',
+      source_kind: 'linkedin_post',
+      source_url: 'https://www.linkedin.com/posts/coastal_hiring-activity-123?utm_source=share',
+      author_name: 'Priya HR',
+      author_linkedin_url: 'https://www.linkedin.com/in/priya-hr',
+      linkedin_post_text: 'Hiring React Developer in Vizag. Email resume to talent@coastalinfotech.in or WhatsApp 9988776655.',
+    });
+
+    assert.equal(lead.dedupe_key, 'https://www.linkedin.com/posts/coastal_hiring-activity-123');
+    assert.equal(lead.source_kind, 'linkedin_post');
+    assert.equal(lead.primary_email, 'talent@coastalinfotech.in');
+    assert.deepEqual(lead.extracted_emails, ['talent@coastalinfotech.in']);
+    assert.deepEqual(lead.extracted_phones, ['+919988776655']);
+    assert.equal(lead.company_name, 'Coastal Infotech Pvt Ltd');
+    assert.equal(lead.normalized_company_name, 'coastal infotech');
+    assert.equal(lead.job_title, 'React Developer');
+    assert.match(lead.job_description, /Hiring React Developer in Vizag/);
+    assert.equal(lead.author_name, 'Priya HR');
+    assert.equal(lead.author_linkedin_url, 'https://www.linkedin.com/in/priya-hr');
+  });
+
+  it('matches whitelist entries by email first, then normalized company name', () => {
+    const whitelist = [
+      { id: 'w1', company_name: 'Coastal Infotech', normalized_company_name: 'coastal infotech', email: 'hr@coastal.in', status: 'whitelisted' },
+      { id: 'w2', company_name: 'Spam Consultancy', normalized_company_name: 'spam consultancy', email: 'spam@consult.in', status: 'blocked' },
+    ];
+
+    assert.equal(
+      findMatchingWhitelistEntry({ primary_email: 'HR@COASTAL.IN', company_name: 'Other Name' }, whitelist)?.id,
+      'w1',
+    );
+    assert.equal(
+      findMatchingWhitelistEntry({ primary_email: 'jobs@coastal.in', company_name: 'Coastal Infotech Pvt Ltd' }, whitelist)?.id,
+      'w1',
+    );
+    assert.equal(
+      findMatchingWhitelistEntry({ primary_email: null, company_name: 'Spam Consultancy' }, whitelist)?.status,
+      'blocked',
+    );
+    assert.equal(
+      findMatchingWhitelistEntry({ primary_email: 'new@brandnew.io', company_name: 'Brand New Co' }, whitelist),
+      null,
+    );
+  });
+
+  it('enforces 7-day proposal cooldown window accurately', () => {
+    const now = new Date('2026-12-11T10:00:00.000Z');
+    assert.equal(isWithinCooldown(null, 7, now), false);
+    assert.equal(isWithinCooldown('2026-12-05T10:00:00.000Z', 7, now), true); // 6 days ago
+    assert.equal(isWithinCooldown('2026-12-04T11:00:00.000Z', 7, now), true); // 6d 23h ago
+    assert.equal(isWithinCooldown('2026-12-04T09:00:00.000Z', 7, now), false); // 7d 1h ago
+  });
+});
+
+describe('linkedinProposalTemplate', () => {
+  it('renders subject, plain text, and escaped HTML safely', () => {
+    const subject = renderProposalTemplate(DEFAULT_PROPOSAL_SUBJECT, {
+      company_name: 'Coastal <Infotech>',
+      job_title: 'QA Engineer',
+    });
+    assert.equal(subject, 'Reach local Vizag candidates for QA Engineer at Coastal <Infotech> — JobsInVizag.in');
+
+    const body = renderProposalTemplate(DEFAULT_PROPOSAL_BODY, {
+      company_name: 'Coastal <Infotech>',
+      job_title: 'QA Engineer',
+    });
+    assert.match(body, /Coastal <Infotech>/);
+    assert.match(body, /kiran@jobsinvizag\.in/);
+
+    const html = buildProposalEmailHtml({ subject, bodyText: body });
+    assert.match(html, /Coastal &lt;Infotech&gt;/);
+    assert.match(html, /mailto:kiran@jobsinvizag\.in/);
+  });
+});
+
+function createMockSupabase({ initialLeads = [], initialWhitelist = [], cooldownDays = 7 } = {}) {
+  const leads = [...initialLeads];
+  const whitelist = [...initialWhitelist];
+  const emails = [];
+  let seq = 1;
+
+  const makeTableApi = (table) => {
+    if (table === 'linkedin_leads') {
+      return {
+        select() {
+          return {
+            range(from, to) {
+              return Promise.resolve({ data: leads.slice(from, to + 1), error: null });
+            },
+          };
+        },
+        insert(row) {
+          const saved = { id: `lead-${seq++}`, ...row };
+          leads.push(saved);
+          return {
+            select() {
+              return {
+                single: () => Promise.resolve({ data: saved, error: null }),
+              };
+            },
+            then: (resolve) => resolve({ data: saved, error: null }),
+          };
+        },
+      };
+    }
+
+    if (table === 'linkedin_outreach_whitelist') {
+      return {
+        select() {
+          return Promise.resolve({ data: whitelist, error: null });
+        },
+        update(patch) {
+          return {
+            eq(col, val) {
+              const idx = whitelist.findIndex((w) => w[col] === val);
+              if (idx >= 0) Object.assign(whitelist[idx], patch);
+              return Promise.resolve({ data: whitelist[idx] || null, error: null });
+            },
+          };
+        },
+      };
+    }
+
+    if (table === 'linkedin_outreach_settings') {
+      return {
+        select() {
+          return {
+            eq() {
+              return {
+                maybeSingle: () =>
+                  Promise.resolve({
+                    data: { cooldown_days: cooldownDays, from_email: 'kiran@jobsinvizag.in' },
+                    error: null,
+                  }),
+              };
+            },
+          };
+        },
+      };
+    }
+
+    if (table === 'linkedin_outreach_emails') {
+      return {
+        insert(row) {
+          const saved = { id: `mail-${seq++}`, ...row };
+          emails.push(saved);
+          return Promise.resolve({ data: saved, error: null });
+        },
+      };
+    }
+
+    throw new Error(`Unexpected table: ${table}`);
+  };
+
+  return {
+    from: makeTableApi,
+    _state: { leads, whitelist, emails },
+  };
+}
+
+describe('processLinkedInLeadsBatch', () => {
+  it('separates first-time leads for review, blocks blocked companies, and tracks+emails whitelisted companies with cooldown', async () => {
+    const now = new Date('2026-12-11T10:00:00.000Z');
+    const mockDb = createMockSupabase({
+      initialLeads: [{ dedupe_key: 'https://www.linkedin.com/posts/already-seen' }],
+      initialWhitelist: [
+        {
+          id: 'wl-1',
+          company_name: 'Trusted Vizag Tech',
+          normalized_company_name: 'trusted vizag tech',
+          email: 'hr@trustedvizag.in',
+          status: 'whitelisted',
+          last_proposal_sent_at: '2026-12-01T10:00:00.000Z', // 10 days ago (> 7d cooldown)
+          proposals_sent_count: 1,
+          jobs_detected_count: 1,
+        },
+        {
+          id: 'wl-blocked',
+          company_name: 'Fake Agency',
+          normalized_company_name: 'fake agency',
+          email: 'scam@fake.in',
+          status: 'blocked',
+        },
+      ],
+    });
+
+    const sentProposals = [];
+    const sendProposalFn = async (payload) => {
+      sentProposals.push(payload);
+      return { ok: true, email_id: 'resend-123' };
+    };
+
+    const fetchedJobs = [
+      // 1. Already exists in linkedin_leads -> skipped
+      {
+        title: 'Old Role',
+        company: 'Old Co',
+        source_kind: 'linkedin_post',
+        source_url: 'https://www.linkedin.com/posts/already-seen',
+        linkedin_post_text: 'Old post',
+      },
+      // 2. First-time unseen company -> pending_review (no email sent!)
+      {
+        title: 'Java Developer',
+        company: 'New Vizag Labs',
+        source_kind: 'linkedin_post',
+        source_url: 'https://www.linkedin.com/posts/new-vizag-labs-java',
+        linkedin_post_text: 'Hiring Java Developer in Vizag. Apply at jobs@newvizaglabs.com',
+      },
+      // 3. Whitelisted company outside cooldown -> tracked + emailed once
+      {
+        title: 'Backend Engineer',
+        company: 'Trusted Vizag Tech Pvt Ltd',
+        source_kind: 'linkedin_post',
+        source_url: 'https://www.linkedin.com/posts/trusted-backend',
+        linkedin_post_text: 'Hiring Backend Engineer! Email hr@trustedvizag.in',
+      },
+      // 4. Second new job from same whitelisted company in same batch -> tracked, email skipped by cooldown
+      {
+        title: 'QA Analyst',
+        company: 'Trusted Vizag Tech',
+        source_kind: 'linkedin_job',
+        source_url: 'https://www.linkedin.com/jobs/view/999001',
+        description: 'Looking for QA Analyst in Visakhapatnam.',
+      },
+      // 5. Blocked company -> ignored
+      {
+        title: 'Data Entry',
+        company: 'Fake Agency',
+        source_kind: 'linkedin_post',
+        source_url: 'https://www.linkedin.com/posts/fake-agency-1',
+        linkedin_post_text: 'Contact scam@fake.in',
+      },
+    ];
+
+    const result = await processLinkedInLeadsBatch({
+      fetchedJobs,
+      dryRun: false,
+      supabase: mockDb,
+      sendProposalFn,
+      now,
+      log: () => {},
+    });
+
+    assert.equal(result.stats.fetched, 5);
+    assert.equal(result.stats.skippedPreSeo, 1);
+    assert.equal(result.stats.leadsSaved, 1);
+    assert.equal(result.stats.whitelistedMatched, 2);
+    assert.equal(result.stats.proposalsSent, 1);
+    assert.equal(result.stats.proposalsSkippedCooldown, 1);
+    assert.equal(result.stats.leadsIgnored, 1);
+
+    assert.equal(sentProposals.length, 1);
+    assert.equal(sentProposals[0].to_email, 'hr@trustedvizag.in');
+    assert.equal(sentProposals[0].action, 'new_job_followup');
+    assert.equal(sentProposals[0].job_title, 'Backend Engineer');
+
+    // Whitelisted company jobs_detected_count incremented from 1 -> 3 (for both new jobs)
+    assert.equal(mockDb._state.whitelist[0].jobs_detected_count, 3);
+    // Cooldown log recorded for 2nd job from Trusted Vizag Tech
+    assert.equal(mockDb._state.emails.length, 1);
+    assert.equal(mockDb._state.emails[0].send_status, 'skipped_cooldown');
+
+    // Pending lead extracted email cleanly
+    const pendingLead = mockDb._state.leads.find((l) => l.review_status === 'pending_review');
+    assert.equal(pendingLead.primary_email, 'jobs@newvizaglabs.com');
+    assert.equal(pendingLead.company_name, 'New Vizag Labs');
+  });
+});

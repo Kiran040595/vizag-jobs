@@ -20,6 +20,7 @@ import {
   shouldSkipJob,
 } from './lib/pipeline-publish.mjs';
 import { sendAutomationSummaryEmail } from './lib/pipeline-email.mjs';
+import { processLinkedInLeadsBatch } from './lib/pipeline-leads.mjs';
 import { getAutomationPublishStatus } from '../src/lib/automationChannels.js';
 import { recoverPublishableFieldsFromOriginal } from '../src/lib/jobPublishQuality.js';
 
@@ -55,6 +56,7 @@ async function main() {
 
   const targetStatus = getAutomationPublishStatus(CHANNEL);
   const savesAsPending = targetStatus === 'pending';
+  const isLinkedInLeadChannel = CHANNEL === 'linkedin_jobs' || CHANNEL === 'linkedin_posts';
 
   const fetchOptions =
     CHANNEL === 'linkedin_posts'
@@ -89,99 +91,117 @@ async function main() {
     report.jobs.push(entry);
   };
 
-  log(`Starting ${CHANNEL_LABELS[CHANNEL]} pipeline (target status: ${targetStatus})`);
-
-  const existing = await fetchExistingJobKeys();
-  const { jobs: fetchedJobs, apifyRunId } = await fetchJobsForChannel(CHANNEL, fetchOptions);
-  report.stats.fetched = fetchedJobs.length;
-  if (apifyRunId) report.apifyRunId = apifyRunId;
-  if (fetchOptions.preset) report.linkedinPostPreset = fetchOptions.preset;
-
-  const queue = [];
-  const seenKeys = new Set();
-
-  for (const job of fetchedJobs) {
-    const dedupeKey = getJobDedupeKey(job);
-    if (dedupeKey && seenKeys.has(dedupeKey)) {
-      report.stats.skippedBatchDuplicate += 1;
-      record(buildEntry(job, 'skipped_batch_duplicate', { reason: 'duplicate in same fetch batch' }));
-      continue;
-    }
-    if (dedupeKey) seenKeys.add(dedupeKey);
-
-    const preCheck = shouldSkipJob(job, existing);
-    if (preCheck.skip) {
-      report.stats.skippedPreSeo += 1;
-      record(buildEntry(job, 'skipped_pre_seo', { reason: preCheck.reason }));
-      log(`Skip before SEO: "${job.title}" — ${preCheck.reason}`);
-      continue;
-    }
-
-    queue.push(job);
-    if (queue.length >= pipelineConfig.maxJobs) break;
-  }
-
-  report.stats.queued = queue.length;
   log(
-    `${queue.length} job(s) queued for SEO + ${savesAsPending ? 'pending admin approval' : 'publish'}.`,
+    isLinkedInLeadChannel
+      ? `Starting ${CHANNEL_LABELS[CHANNEL]} lead-extraction & outreach pipeline`
+      : `Starting ${CHANNEL_LABELS[CHANNEL]} pipeline (target status: ${targetStatus})`,
   );
 
-  for (let index = 0; index < queue.length; index += 1) {
-    const job = queue[index];
-    const label = `"${job.title}" at ${job.company}`;
+  if (isLinkedInLeadChannel) {
+    const { jobs: fetchedJobs, apifyRunId } = await fetchJobsForChannel(CHANNEL, fetchOptions);
+    report.stats.fetched = fetchedJobs.length;
+    if (apifyRunId) report.apifyRunId = apifyRunId;
+    if (fetchOptions.preset) report.linkedinPostPreset = fetchOptions.preset;
 
-    if (index > 0) {
-      log(`Waiting ${Math.round(pipelineConfig.seoGapMs / 1000)}s before next SEO…`);
-      await sleepMs(pipelineConfig.seoGapMs);
-    }
+    const leadResult = await processLinkedInLeadsBatch({
+      fetchedJobs,
+      log,
+    });
+    report.stats = { ...report.stats, ...leadResult.stats };
+    report.jobs = leadResult.entries;
+  } else {
+    const existing = await fetchExistingJobKeys();
+    const { jobs: fetchedJobs, apifyRunId } = await fetchJobsForChannel(CHANNEL, fetchOptions);
+    report.stats.fetched = fetchedJobs.length;
+    if (apifyRunId) report.apifyRunId = apifyRunId;
+    if (fetchOptions.preset) report.linkedinPostPreset = fetchOptions.preset;
 
-    let optimized;
-    try {
-      log(`SEO (${index + 1}/${queue.length}): ${label}`);
-      optimized = recoverPublishableFieldsFromOriginal(job, await seoOptimizeJob(job));
-      report.stats.seoOk += 1;
-    } catch (error) {
-      report.stats.seoFailed += 1;
-      const message = error instanceof Error ? error.message : String(error);
-      record(buildEntry(job, 'seo_failed', { error: message, reason: 'Make SEO failed' }));
-      log(`SEO failed: ${message}`);
-      continue;
-    }
+    const queue = [];
+    const seenKeys = new Set();
 
-    const postCheck = shouldSkipJob(optimized, existing);
-    if (postCheck.skip) {
-      report.stats.skippedPostSeo += 1;
-      record(buildEntry(optimized, 'skipped_post_seo', { reason: postCheck.reason }));
-      log(`Skip after SEO: "${optimized.title || job.title}" — ${postCheck.reason}`);
-      continue;
-    }
-
-    try {
-      const saved = await publishJob(optimized, targetStatus);
-      const slug = saved?.slug || optimized.slug;
-      if (slug) existing.slugs.add(String(slug).toLowerCase());
-      const applyLink = saved?.apply_link || optimized.apply_link;
-      if (applyLink) existing.applyLinks.add(String(applyLink).toLowerCase());
-
-      if (savesAsPending) {
-        report.stats.savedPending += 1;
-        record(
-          buildEntry(optimized, 'pending_review', {
-            publishedSlug: slug,
-            reason: 'Saved as pending for admin approval',
-          }),
-        );
-        log(`Saved pending (admin approval): ${label}`);
-      } else {
-        report.stats.published += 1;
-        record(buildEntry(optimized, 'published', { publishedSlug: slug, reason: 'Published to database' }));
-        log(`Published: ${label}`);
+    for (const job of fetchedJobs) {
+      const dedupeKey = getJobDedupeKey(job);
+      if (dedupeKey && seenKeys.has(dedupeKey)) {
+        report.stats.skippedBatchDuplicate += 1;
+        record(buildEntry(job, 'skipped_batch_duplicate', { reason: 'duplicate in same fetch batch' }));
+        continue;
       }
-    } catch (error) {
-      report.stats.publishFailed += 1;
-      const message = error instanceof Error ? error.message : String(error);
-      record(buildEntry(optimized, 'publish_failed', { error: message, reason: 'Database insert failed' }));
-      log(`${savesAsPending ? 'Save pending' : 'Publish'} failed: ${message}`);
+      if (dedupeKey) seenKeys.add(dedupeKey);
+
+      const preCheck = shouldSkipJob(job, existing);
+      if (preCheck.skip) {
+        report.stats.skippedPreSeo += 1;
+        record(buildEntry(job, 'skipped_pre_seo', { reason: preCheck.reason }));
+        log(`Skip before SEO: "${job.title}" — ${preCheck.reason}`);
+        continue;
+      }
+
+      queue.push(job);
+      if (queue.length >= pipelineConfig.maxJobs) break;
+    }
+
+    report.stats.queued = queue.length;
+    log(
+      `${queue.length} job(s) queued for SEO + ${savesAsPending ? 'pending admin approval' : 'publish'}.`,
+    );
+
+    for (let index = 0; index < queue.length; index += 1) {
+      const job = queue[index];
+      const label = `"${job.title}" at ${job.company}`;
+
+      if (index > 0) {
+        log(`Waiting ${Math.round(pipelineConfig.seoGapMs / 1000)}s before next SEO…`);
+        await sleepMs(pipelineConfig.seoGapMs);
+      }
+
+      let optimized;
+      try {
+        log(`SEO (${index + 1}/${queue.length}): ${label}`);
+        optimized = recoverPublishableFieldsFromOriginal(job, await seoOptimizeJob(job));
+        report.stats.seoOk += 1;
+      } catch (error) {
+        report.stats.seoFailed += 1;
+        const message = error instanceof Error ? error.message : String(error);
+        record(buildEntry(job, 'seo_failed', { error: message, reason: 'Make SEO failed' }));
+        log(`SEO failed: ${message}`);
+        continue;
+      }
+
+      const postCheck = shouldSkipJob(optimized, existing);
+      if (postCheck.skip) {
+        report.stats.skippedPostSeo += 1;
+        record(buildEntry(optimized, 'skipped_post_seo', { reason: postCheck.reason }));
+        log(`Skip after SEO: "${optimized.title || job.title}" — ${postCheck.reason}`);
+        continue;
+      }
+
+      try {
+        const saved = await publishJob(optimized, targetStatus);
+        const slug = saved?.slug || optimized.slug;
+        if (slug) existing.slugs.add(String(slug).toLowerCase());
+        const applyLink = saved?.apply_link || optimized.apply_link;
+        if (applyLink) existing.applyLinks.add(String(applyLink).toLowerCase());
+
+        if (savesAsPending) {
+          report.stats.savedPending += 1;
+          record(
+            buildEntry(optimized, 'pending_review', {
+              publishedSlug: slug,
+              reason: 'Saved as pending for admin approval',
+            }),
+          );
+          log(`Saved pending (admin approval): ${label}`);
+        } else {
+          report.stats.published += 1;
+          record(buildEntry(optimized, 'published', { publishedSlug: slug, reason: 'Published to database' }));
+          log(`Published: ${label}`);
+        }
+      } catch (error) {
+        report.stats.publishFailed += 1;
+        const message = error instanceof Error ? error.message : String(error);
+        record(buildEntry(optimized, 'publish_failed', { error: message, reason: 'Database insert failed' }));
+        log(`${savesAsPending ? 'Save pending' : 'Publish'} failed: ${message}`);
+      }
     }
   }
 
@@ -207,9 +227,11 @@ async function main() {
   }
 
   log(
-    savesAsPending
-      ? `Done — saved ${report.stats.savedPending} pending for admin approval / fetched ${report.stats.fetched}`
-      : `Done — published ${report.stats.published} / fetched ${report.stats.fetched}`,
+    isLinkedInLeadChannel
+      ? `Done — ${report.stats.leadsSaved || 0} new lead(s), ${report.stats.whitelistedMatched || 0} whitelisted tracked (${report.stats.proposalsSent || 0} proposal(s) sent) / fetched ${report.stats.fetched}`
+      : savesAsPending
+        ? `Done — saved ${report.stats.savedPending} pending for admin approval / fetched ${report.stats.fetched}`
+        : `Done — published ${report.stats.published} / fetched ${report.stats.fetched}`,
   );
 
   if (report.stats.seoFailed > 0 || report.stats.publishFailed > 0) {
