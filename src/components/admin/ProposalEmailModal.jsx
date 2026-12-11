@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  buildProposalMailUrls,
   DEFAULT_PROPOSAL_BODY,
   DEFAULT_PROPOSAL_SUBJECT,
   renderProposalTemplate,
@@ -20,6 +21,7 @@ export default function ProposalEmailModal({
   error = '',
   onClose,
   onSubmit,
+  onGmailSend,
 }) {
   const dialogRef = useRef(null);
   const [toEmail, setToEmail] = useState(initialEmail);
@@ -29,6 +31,12 @@ export default function ProposalEmailModal({
   const [whatsappNumber, setWhatsappNumber] = useState(initialWhatsapp);
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const { mailtoUrl, gmailWebUrl } = useMemo(
+    () => buildProposalMailUrls({ toEmail, subject, bodyText: body }),
+    [toEmail, subject, body],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -84,6 +92,30 @@ export default function ProposalEmailModal({
       whatsappNumber: whatsappNumber.trim(),
       subject: subject.trim(),
       body: body.trim(),
+    });
+  };
+
+  const handleCopyContent = async () => {
+    try {
+      await navigator.clipboard.writeText(`To: ${toEmail}\nSubject: ${subject}\n\n${body}`);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard blocked */
+    }
+  };
+
+  const handleGmailClick = (channel) => {
+    if (!toEmail.trim()) return;
+    onGmailSend?.({
+      toEmail: toEmail.trim(),
+      companyName: companyName.trim(),
+      hrName: hrName.trim(),
+      phoneNumber: phoneNumber.trim(),
+      whatsappNumber: whatsappNumber.trim(),
+      subject: subject.trim(),
+      body: body.trim(),
+      channel,
     });
   };
 
@@ -220,22 +252,54 @@ export default function ProposalEmailModal({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 px-5 py-3.5">
-          <button
-            type="button"
-            disabled={sending}
-            onClick={onClose}
-            className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={sending}
-            className="min-h-11 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {sending ? 'Sending…' : 'Send Mail'}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-3.5">
+          <div className="flex flex-wrap gap-2">
+            {mailtoUrl ? (
+              <a
+                href={mailtoUrl}
+                onClick={() => handleGmailClick('gmail_app')}
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700"
+              >
+                Open Gmail App ↗
+              </a>
+            ) : null}
+            {gmailWebUrl ? (
+              <a
+                href={gmailWebUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => handleGmailClick('gmail_web')}
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-800 transition hover:bg-rose-100"
+              >
+                Gmail Web ↗
+              </a>
+            ) : null}
+            <button
+              type="button"
+              onClick={handleCopyContent}
+              className="min-h-11 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              {copied ? 'Copied ✓' : 'Copy Mail'}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={sending}
+              onClick={onClose}
+              className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={sending}
+              className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {sending ? 'Sending…' : 'Send via Server'}
+            </button>
+          </div>
         </div>
       </form>
     </dialog>

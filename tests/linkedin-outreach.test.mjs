@@ -21,6 +21,7 @@ import {
 } from '../src/lib/linkedinLeadExtractor.js';
 import {
   buildProposalEmailHtml,
+  buildProposalMailUrls,
   DEFAULT_PROPOSAL_BODY,
   DEFAULT_PROPOSAL_SUBJECT,
   renderProposalTemplate,
@@ -147,6 +148,15 @@ describe('linkedinProposalTemplate', () => {
     const html = buildProposalEmailHtml({ subject, bodyText: body });
     assert.match(html, /Priya &lt;HR&gt;/);
     assert.match(html, /mailto:kiran@jobsinvizag\.in/);
+
+    const urls = buildProposalMailUrls({
+      toEmail: 'hr@coastal.in',
+      subject,
+      bodyText: body,
+    });
+    assert.match(urls.mailtoUrl, /^mailto:hr@coastal\.in\?subject=/);
+    assert.match(urls.mailtoUrl, /body=Hi%20Priya/);
+    assert.match(urls.gmailWebUrl, /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=hr%40coastal\.in/);
   });
 });
 

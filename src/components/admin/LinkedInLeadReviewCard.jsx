@@ -1,5 +1,11 @@
-import { useEffect, useState } from 'react';
-import { formatWhatsAppHref } from '../../lib/linkedinLeadExtractor';
+import { useEffect, useMemo, useState } from 'react';
+import { formatWhatsAppHref, isValidEmailAddress } from '../../lib/linkedinLeadExtractor';
+import {
+  buildProposalMailUrls,
+  DEFAULT_PROPOSAL_BODY,
+  DEFAULT_PROPOSAL_SUBJECT,
+  renderProposalTemplate,
+} from '../../lib/linkedinProposalTemplate';
 
 const formatDate = (value) => {
   if (!value) return '—';
@@ -11,9 +17,11 @@ const formatDate = (value) => {
 
 export default function LinkedInLeadReviewCard({
   lead,
+  settings = null,
   busy = false,
   onSaveEdits,
   onOpenProposalModal,
+  onQuickGmail,
   onSaveContactOnly,
   onPublishToSite,
   onIgnore,
@@ -68,6 +76,35 @@ export default function LinkedInLeadReviewCard({
   };
 
   const hasAnyContact = Boolean(emailInput.trim() || phoneInput.trim() || whatsappInput.trim());
+
+  const { readySubject, readyBody, mailtoUrl } = useMemo(() => {
+    const validEmail = isValidEmailAddress(emailInput.trim());
+    if (!validEmail) return { readySubject: '', readyBody: '', mailtoUrl: '' };
+    const vars = {
+      company_name: companyInput.trim() || lead.company_name,
+      job_title: titleInput.trim() || lead.job_title,
+      author_name: hrNameInput.trim() || lead.author_name,
+      source_url: lead.source_url,
+    };
+    const sub = renderProposalTemplate(settings?.default_subject || DEFAULT_PROPOSAL_SUBJECT, vars);
+    const body = renderProposalTemplate(settings?.default_body || DEFAULT_PROPOSAL_BODY, vars);
+    const urls = buildProposalMailUrls({
+      toEmail: emailInput.trim(),
+      subject: sub,
+      bodyText: body,
+    });
+    return { readySubject: sub, readyBody: body, mailtoUrl: urls.mailtoUrl };
+  }, [
+    emailInput,
+    companyInput,
+    titleInput,
+    hrNameInput,
+    lead.company_name,
+    lead.job_title,
+    lead.author_name,
+    lead.source_url,
+    settings,
+  ]);
 
   return (
     <li className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
@@ -314,13 +351,35 @@ export default function LinkedInLeadReviewCard({
             </button>
           ) : null}
 
+          {mailtoUrl ? (
+            <a
+              href={mailtoUrl}
+              onClick={() =>
+                onQuickGmail?.({
+                  lead: { ...lead, ...currentEdits },
+                  toEmail: emailInput.trim(),
+                  companyName: companyInput.trim(),
+                  hrName: hrNameInput.trim(),
+                  phoneNumber: phoneInput.trim(),
+                  whatsappNumber: whatsappInput.trim(),
+                  subject: readySubject,
+                  body: readyBody,
+                  channel: 'gmail_app',
+                })
+              }
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700"
+            >
+              Send in Gmail ↗
+            </a>
+          ) : null}
+
           <button
             type="button"
             disabled={busy}
             onClick={() => onOpenProposalModal?.({ ...lead, ...currentEdits })}
             className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
           >
-            Send Mail
+            Preview / Edit Mail
           </button>
 
           <button

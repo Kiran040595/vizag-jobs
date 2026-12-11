@@ -270,6 +270,78 @@ export async function whitelistLeadDirectly(
   return whitelistRow;
 }
 
+/**
+ * Save contact details and record a manual Gmail App / Gmail Web outreach send in the DB
+ * when the admin taps "Open Gmail App" or "Gmail Web" from mobile or desktop.
+ */
+export async function recordManualGmailOutreach({
+  lead = null,
+  whitelistEntry = null,
+  toEmail,
+  companyName,
+  hrName,
+  phoneNumber,
+  whatsappNumber,
+  subject,
+  body,
+  channel = 'gmail_app',
+}) {
+  const client = assertSupabase();
+  const cleanEmail = String(toEmail || '').trim().toLowerCase();
+  if (!isValidEmailAddress(cleanEmail)) {
+    throw new Error('Please enter a valid recipient email address.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const whitelistRow =
+    whitelistEntry?.id
+      ? whitelistEntry
+      : await whitelistLeadDirectly(lead, {
+          email: cleanEmail,
+          companyName,
+          hrName,
+          phone: phoneNumber,
+          whatsappNumber,
+        });
+
+  const nextSentCount = Number(whitelistRow.proposals_sent_count || 0) + 1;
+  const { data: updatedWhitelist } = await client
+    .from('linkedin_outreach_whitelist')
+    .update({
+      last_proposal_sent_at: nowIso,
+      proposals_sent_count: nextSentCount,
+    })
+    .eq('id', whitelistRow.id)
+    .select('*')
+    .single();
+
+  const { data: emailLog, error: logErr } = await client
+    .from('linkedin_outreach_emails')
+    .insert({
+      whitelist_id: whitelistRow.id,
+      lead_id: lead?.id || null,
+      to_email: cleanEmail,
+      from_email: 'kiran@jobsinvizag.in',
+      subject: String(subject || '').trim() || 'JobsInVizag.in Hiring Proposal',
+      body_text: String(body || '').trim() || null,
+      trigger_type: 'manual',
+      send_status: 'sent',
+      resend_email_id: channel,
+      sent_at: nowIso,
+    })
+    .select('*')
+    .single();
+
+  if (logErr) {
+    throw new Error(logErr.message || 'Could not log Gmail outreach.');
+  }
+
+  return {
+    whitelistRow: updatedWhitelist || whitelistRow,
+    emailLog,
+  };
+}
+
 export async function ignoreOrBlockLead(lead, { block = false, email = '', companyName = '' } = {}) {
   const client = assertSupabase();
   const nowIso = new Date().toISOString();

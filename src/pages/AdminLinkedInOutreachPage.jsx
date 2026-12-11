@@ -7,10 +7,12 @@ import SEO from '../components/SEO';
 import { useAdminAuth } from '../hooks/useAdminAuth';
 import { formatWhatsAppHref, isWithinCooldown } from '../lib/linkedinLeadExtractor';
 import {
+  buildProposalMailUrls,
   DEFAULT_FOLLOWUP_BODY,
   DEFAULT_FOLLOWUP_SUBJECT,
   DEFAULT_PROPOSAL_BODY,
   DEFAULT_PROPOSAL_SUBJECT,
+  renderProposalTemplate,
 } from '../lib/linkedinProposalTemplate';
 import {
   fetchLinkedInLeads,
@@ -19,6 +21,7 @@ import {
   fetchWhitelistEntries,
   ignoreOrBlockLead,
   publishLeadToSite,
+  recordManualGmailOutreach,
   saveFetchedLinkedInJobsAsLeads,
   saveOutreachSettings,
   sendLinkedInProposal,
@@ -353,6 +356,39 @@ export default function AdminLinkedInOutreachPage() {
     }
   };
 
+  const handleGmailOutreachLog = async ({
+    lead,
+    whitelistEntry = null,
+    toEmail,
+    companyName,
+    hrName,
+    phoneNumber,
+    whatsappNumber,
+    subject,
+    body,
+    channel,
+  }) => {
+    try {
+      await recordManualGmailOutreach({
+        lead,
+        whitelistEntry,
+        toEmail,
+        companyName,
+        hrName,
+        phoneNumber,
+        whatsappNumber,
+        subject,
+        body,
+        channel,
+      });
+      setProposalModal((prev) => ({ ...prev, open: false }));
+      setNotice(`Opened Gmail for ${toEmail} (${companyName}) and saved contact to your tracker.`);
+      await loadAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Opened Gmail, but failed logging contact.');
+    }
+  };
+
   const handleSaveContactOnly = async (lead) => {
     setBusyLeadId(lead.id);
     setNotice('');
@@ -668,9 +704,11 @@ export default function AdminLinkedInOutreachPage() {
                 <LinkedInLeadReviewCard
                   key={lead.id}
                   lead={lead}
+                  settings={settings}
                   busy={busyLeadId === lead.id}
                   onSaveEdits={handleSaveLeadEdits}
                   onOpenProposalModal={openProposalModalForLead}
+                  onQuickGmail={handleGmailOutreachLog}
                   onSaveContactOnly={handleSaveContactOnly}
                   onPublishToSite={handlePublishLeadToSite}
                   onIgnore={(item) => handleIgnoreOrBlock(item, false)}
@@ -847,14 +885,70 @@ export default function AdminLinkedInOutreachPage() {
                         </select>
 
                         {entry.status === 'whitelisted' ? (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => openFollowupModalForWhitelist(entry)}
-                            className="min-h-11 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-                          >
-                            Send Mail
-                          </button>
+                          <>
+                            {entry.email ? (
+                              <a
+                                href={
+                                  buildProposalMailUrls({
+                                    toEmail: entry.email,
+                                    subject: renderProposalTemplate(
+                                      settings?.default_subject || DEFAULT_PROPOSAL_SUBJECT,
+                                      {
+                                        company_name: entry.company_name,
+                                        job_title: trackedJobs[0]?.job_title || 'your latest hiring update',
+                                        author_name: entry.hr_name || trackedJobs[0]?.author_name,
+                                      },
+                                    ),
+                                    bodyText: renderProposalTemplate(
+                                      settings?.default_body || DEFAULT_PROPOSAL_BODY,
+                                      {
+                                        company_name: entry.company_name,
+                                        job_title: trackedJobs[0]?.job_title || 'your latest hiring update',
+                                        author_name: entry.hr_name || trackedJobs[0]?.author_name,
+                                      },
+                                    ),
+                                  }).mailtoUrl
+                                }
+                                onClick={() => {
+                                  const latestJob = trackedJobs[0] || null;
+                                  const vars = {
+                                    company_name: entry.company_name,
+                                    job_title: latestJob?.job_title || 'your latest hiring update',
+                                    author_name: entry.hr_name || latestJob?.author_name,
+                                  };
+                                  handleGmailOutreachLog({
+                                    lead: latestJob,
+                                    whitelistEntry: entry,
+                                    toEmail: entry.email,
+                                    companyName: entry.company_name,
+                                    hrName: entry.hr_name,
+                                    phoneNumber: entry.phone_number,
+                                    whatsappNumber: entry.whatsapp_number,
+                                    subject: renderProposalTemplate(
+                                      settings?.default_subject || DEFAULT_PROPOSAL_SUBJECT,
+                                      vars,
+                                    ),
+                                    body: renderProposalTemplate(
+                                      settings?.default_body || DEFAULT_PROPOSAL_BODY,
+                                      vars,
+                                    ),
+                                    channel: 'gmail_app',
+                                  });
+                                }}
+                                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                              >
+                                Gmail ↗
+                              </a>
+                            ) : null}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => openFollowupModalForWhitelist(entry)}
+                              className="min-h-11 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              Preview / Send
+                            </button>
+                          </>
                         ) : null}
 
                         <button
@@ -1144,6 +1238,13 @@ export default function AdminLinkedInOutreachPage() {
         error={proposalModalError}
         onClose={() => setProposalModal((prev) => ({ ...prev, open: false }))}
         onSubmit={handleSendProposalSubmit}
+        onGmailSend={(payload) =>
+          handleGmailOutreachLog({
+            ...payload,
+            lead: proposalModal.lead,
+            whitelistEntry: proposalModal.whitelistEntry,
+          })
+        }
       />
     </AdminShell>
   );

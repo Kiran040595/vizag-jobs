@@ -109,3 +109,24 @@ export function buildProposalEmailHtml({ subject, bodyText }) {
 </body>
 </html>`;
 }
+
+/**
+ * Build native `mailto:` (opens Gmail / default Mail app on mobile) and Gmail Web compose URLs
+ * pre-filled with recipient, subject, and ready-to-send proposal body.
+ */
+export function buildProposalMailUrls({ toEmail = '', subject = '', bodyText = '' } = {}) {
+  const cleanEmail = String(toEmail || '').trim();
+  const cleanSubject = String(subject || '').trim();
+  const cleanBody = String(bodyText || '').replace(/\r\n/g, '\n').trim();
+  const crlfBody = cleanBody.replace(/\n/g, '\r\n');
+
+  const mailtoUrl = cleanEmail
+    ? `mailto:${cleanEmail}?subject=${encodeURIComponent(cleanSubject)}&body=${encodeURIComponent(crlfBody)}`
+    : '';
+
+  const gmailWebUrl = cleanEmail
+    ? `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(cleanEmail)}&su=${encodeURIComponent(cleanSubject)}&body=${encodeURIComponent(cleanBody)}`
+    : '';
+
+  return { mailtoUrl, gmailWebUrl };
+}
