@@ -1,5 +1,18 @@
 # Screen, functionality and mobile UI tracker
 
+## QA-2026-12-11-Company-LinkedIn-Follow-Links
+
+- Scope: Public student follow links across global footer (`src/components/Footer.jsx`), Home CTA (`src/components/CTASection.jsx`), Pre-apply channel modal (`src/components/JoinChannelBeforeApplyModal.jsx`), Student portal header (`src/components/student/StudentShell.jsx`), `/about` (`src/pages/AboutPage.jsx`), `/contact` (`src/pages/ContactPage.jsx`), `src/lib/siteLegal.js`, `src/components/LinkedInIcon.jsx`.
+- Changes delivered:
+  - Added `SITE_COMPANY_LINKEDIN_URL` (`https://www.linkedin.com/company/147082876/` — public LinkedIn company page URL stripped of `/admin/dashboard/`) alongside `SITE_FOUNDER_LINKEDIN_URL` in `src/lib/siteLegal.js`.
+  - Added `Follow us on LinkedIn` CTA buttons alongside `Join our Instagram` / student navigation in `Footer.jsx`, `CTASection.jsx` (`min-h-11` mobile-friendly wrapping), `JoinChannelBeforeApplyModal.jsx`, and `StudentShell.jsx`.
+  - Added `Follow JobsInVizag.in on LinkedIn` alongside `Kiran Kumar Dadi on LinkedIn` on `/about` and `/contact`.
+- Verification:
+  - `node --test tests/hide-admin-login.test.mjs`: `1/1` passed.
+  - `npx eslint src/lib/siteLegal.js src/components/LinkedInIcon.jsx src/components/CTASection.jsx src/components/Footer.jsx src/components/JoinChannelBeforeApplyModal.jsx src/components/student/StudentShell.jsx src/pages/AboutPage.jsx src/pages/ContactPage.jsx`: passed (`0` errors).
+  - `npx vite build`: compiled cleanly (`dist/` built in `2.63s`).
+  - Live browser/mobile E2E verification pending.
+
 ## QA-2026-12-11-LinkedIn-Leads-Whitelist-And-Proposal-Outreach
 
 - Scope: S082 `/admin/linkedin-outreach` (`src/pages/AdminLinkedInOutreachPage.jsx`, `src/components/admin/LinkedInLeadReviewCard.jsx`, `src/components/admin/ProposalEmailModal.jsx`, `src/services/adminLinkedInOutreach.js`, `src/lib/linkedinLeadExtractor.js`, `src/lib/linkedinProposalTemplate.js`, `src/components/admin/AdminShell.jsx`, `src/pages/AdminExternalFetchPage.jsx`, `src/App.jsx`), `scripts/auto-external-pipeline.mjs`, `scripts/lib/pipeline-leads.mjs`, `scripts/lib/pipeline-email.mjs`, `supabase/functions/fetch-external-jobs/apify-linkedin.ts`, `supabase/functions/fetch-external-jobs/index.ts`, `supabase/functions/send-linkedin-proposal/index.ts`, `supabase/functions/_shared/linkedin-lead-extractor.ts`, `supabase/functions/_shared/linkedin-proposal.ts`, `supabase/functions/_shared/automation-email.ts`, `supabase/migrations/20261211120000_linkedin_outreach_leads_and_whitelist.sql`, `supabase/migrations/20261211180000_linkedin_contacts_and_manual_send.sql`, `supabase/migrations/20261211214000_linkedin_whatsapp_template.sql`, `tests/linkedin-outreach.test.mjs`.

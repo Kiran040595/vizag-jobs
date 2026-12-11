@@ -1,5 +1,7 @@
 import { NavLink } from 'react-router-dom';
 import { useStudentAuth } from '../../hooks/useStudentAuth';
+import { SITE_COMPANY_LINKEDIN_URL } from '../../lib/siteLegal';
+import LinkedInIcon from '../LinkedInIcon.jsx';
 import QuestionNotificationBell from '../QuestionNotificationBell';
 import StudentPushOptInCard from './StudentPushOptInCard';
 
@@ -60,6 +62,15 @@ export default function StudentShell({ children, title, description }) {
             className="inline-flex min-h-11 items-center justify-center rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
           >
             View site
+          </a>
+          <a
+            href={SITE_COMPANY_LINKEDIN_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-[#0A66C2] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#004182]"
+          >
+            <LinkedInIcon />
+            Follow us on LinkedIn
           </a>
         </div>
       </header>

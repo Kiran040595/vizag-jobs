@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
+import { SITE_COMPANY_LINKEDIN_URL } from '../lib/siteLegal';
+import LinkedInIcon from './LinkedInIcon.jsx';
 
 /**
- * Popup before external apply: invite to daily Vizag jobs Instagram channel.
+ * Popup before external apply: invite to daily Vizag jobs Instagram & LinkedIn channels.
  */
 export default function JoinChannelBeforeApplyModal({
   channelUrl,
@@ -54,10 +56,10 @@ export default function JoinChannelBeforeApplyModal({
           {jobTitle ? (
             <>
               Before you apply for <span className="font-semibold text-slate-900">{jobTitle}</span>, join our
-              Instagram channel for daily Vizag job updates.
+              Instagram or LinkedIn page for daily Vizag job updates.
             </>
           ) : (
-            <>Join our Instagram channel for daily Vizag job updates before you continue to apply.</>
+            <>Join our Instagram channel or follow us on LinkedIn for daily Vizag job updates before you continue to apply.</>
           )}
         </p>
 
@@ -70,6 +72,15 @@ export default function JoinChannelBeforeApplyModal({
             className="inline-flex min-h-12 py-3 text-center items-center justify-center rounded-2xl bg-gradient-to-r from-purple-600 via-pink-500 to-orange-400 px-5 text-base font-semibold text-white transition hover:opacity-95"
           >
             Join Instagram channel
+          </a>
+          <a
+            href={SITE_COMPANY_LINKEDIN_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#0A66C2] px-5 py-3 text-center text-base font-semibold text-white transition hover:bg-[#004182]"
+          >
+            <LinkedInIcon />
+            Follow us on LinkedIn
           </a>
           <button
             type="button"

@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom';
 import LegalPageLayout from '../components/LegalPageLayout';
 import {
+  SITE_COMPANY_LINKEDIN_URL,
   SITE_CONTACT_EMAIL,
+  SITE_FOUNDER_LINKEDIN_URL,
   SITE_LEGAL_NAME,
   SITE_LOCATION_CITY,
   SITE_LOCATION_DISPLAY,
@@ -99,6 +101,27 @@ export default function AboutPage() {
                   className="font-semibold text-cyan-700 hover:text-cyan-800"
                 >
                   {SITE_CONTACT_EMAIL}
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold text-slate-900">LinkedIn</dt>
+              <dd className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                <a
+                  href={SITE_COMPANY_LINKEDIN_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-cyan-700 hover:text-cyan-800"
+                >
+                  Follow JobsInVizag.in on LinkedIn
+                </a>
+                <a
+                  href={SITE_FOUNDER_LINKEDIN_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-cyan-700 hover:text-cyan-800"
+                >
+                  Kiran Kumar Dadi on LinkedIn
                 </a>
               </dd>
             </div>
