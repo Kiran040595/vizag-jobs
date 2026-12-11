@@ -904,8 +904,8 @@ export default function AdminLinkedInOutreachPage() {
           <form onSubmit={handleSaveSettings} className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             <h2 className="text-base font-black text-slate-950">Proposal Templates &amp; Cooldown</h2>
             <p className="mt-0.5 text-xs text-slate-600">
-              Placeholders: <code>{'{{company_name}}'}</code>, <code>{'{{job_title}}'}</code>,{' '}
-              <code>{'{{post_url}}'}</code>.
+              Placeholders: <code>{'{{author_name}}'}</code>, <code>{'{{company_name}}'}</code>,{' '}
+              <code>{'{{job_title}}'}</code>, <code>{'{{post_url}}'}</code>.
             </p>
 
             <div className="mt-4 space-y-4">

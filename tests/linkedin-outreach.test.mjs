@@ -121,14 +121,16 @@ describe('linkedinProposalTemplate', () => {
     assert.equal(subject, 'Reach local Vizag candidates for QA Engineer at Coastal <Infotech> — JobsInVizag.in');
 
     const body = renderProposalTemplate(DEFAULT_PROPOSAL_BODY, {
+      author_name: 'Priya <HR>',
       company_name: 'Coastal <Infotech>',
       job_title: 'QA Engineer',
     });
-    assert.match(body, /Coastal <Infotech>/);
+    assert.match(body, /Hi Priya <HR>,/);
+    assert.match(body, /9,000\+ Instagram followers/);
     assert.match(body, /kiran@jobsinvizag\.in/);
 
     const html = buildProposalEmailHtml({ subject, bodyText: body });
-    assert.match(html, /Coastal &lt;Infotech&gt;/);
+    assert.match(html, /Priya &lt;HR&gt;/);
     assert.match(html, /mailto:kiran@jobsinvizag\.in/);
   });
 });
