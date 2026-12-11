@@ -5,7 +5,7 @@ import ProposalEmailModal from '../components/admin/ProposalEmailModal';
 import LoadingSpinner from '../components/LoadingSpinner';
 import SEO from '../components/SEO';
 import { useAdminAuth } from '../hooks/useAdminAuth';
-import { isWithinCooldown } from '../lib/linkedinLeadExtractor';
+import { formatWhatsAppHref, isWithinCooldown } from '../lib/linkedinLeadExtractor';
 import {
   DEFAULT_FOLLOWUP_BODY,
   DEFAULT_FOLLOWUP_SUBJECT,
@@ -80,6 +80,8 @@ export default function AdminLinkedInOutreachPage() {
     lead: null,
     whitelistEntry: null,
     email: '',
+    phone: '',
+    whatsapp: '',
     companyName: '',
     jobTitle: '',
     authorName: '',
@@ -90,6 +92,7 @@ export default function AdminLinkedInOutreachPage() {
 
   // Settings Form State
   const [templateForm, setTemplateForm] = useState({
+    auto_send_proposals: false,
     cooldown_days: 7,
     default_subject: DEFAULT_PROPOSAL_SUBJECT,
     default_body: DEFAULT_PROPOSAL_BODY,
@@ -114,6 +117,7 @@ export default function AdminLinkedInOutreachPage() {
       setSettings(settingsRow);
       if (settingsRow) {
         setTemplateForm({
+          auto_send_proposals: Boolean(settingsRow.auto_send_proposals),
           cooldown_days: Number(settingsRow.cooldown_days ?? 7),
           default_subject: settingsRow.default_subject || DEFAULT_PROPOSAL_SUBJECT,
           default_body: settingsRow.default_body || DEFAULT_PROPOSAL_BODY,
@@ -135,12 +139,16 @@ export default function AdminLinkedInOutreachPage() {
   const stats = useMemo(() => {
     const pendingLeads = leads.filter((l) => l.review_status === 'pending_review');
     const pendingWithEmail = pendingLeads.filter((l) => Boolean(l.primary_email));
+    const pendingWithPhone = pendingLeads.filter(
+      (l) => Boolean(l.primary_phone || l.whatsapp_number || (Array.isArray(l.extracted_phones) && l.extracted_phones.length > 0)),
+    );
     const whitelistedActive = whitelist.filter((w) => w.status === 'whitelisted');
     const sentEmails = emailLogs.filter((e) => e.send_status === 'sent');
     const trackedJobs = whitelistedActive.reduce((sum, w) => sum + Number(w.jobs_detected_count || 0), 0);
     return {
       pendingTotal: pendingLeads.length,
       pendingWithEmail: pendingWithEmail.length,
+      pendingWithPhone: pendingWithPhone.length,
       whitelistedCount: whitelistedActive.length,
       sentCount: sentEmails.length,
       trackedJobs,
@@ -157,6 +165,14 @@ export default function AdminLinkedInOutreachPage() {
       } else {
         if (lead.review_status !== 'pending_review') return false;
         if (reviewFilter === 'has_email' && !lead.primary_email) return false;
+        if (
+          reviewFilter === 'has_phone' &&
+          !lead.primary_phone &&
+          !lead.whatsapp_number &&
+          !(Array.isArray(lead.extracted_phones) && lead.extracted_phones.length > 0)
+        ) {
+          return false;
+        }
         if (reviewFilter === 'no_email' && Boolean(lead.primary_email)) return false;
         if (reviewFilter === 'linkedin_posts' && lead.source_kind !== 'linkedin_post') return false;
         if (reviewFilter === 'linkedin_jobs' && lead.source_kind !== 'linkedin_job') return false;
@@ -165,7 +181,10 @@ export default function AdminLinkedInOutreachPage() {
       if (!term) return true;
       const haystack = [
         lead.primary_email,
+        lead.primary_phone,
+        lead.whatsapp_number,
         ...(Array.isArray(lead.extracted_emails) ? lead.extracted_emails : []),
+        ...(Array.isArray(lead.extracted_phones) ? lead.extracted_phones : []),
         lead.company_name,
         lead.job_title,
         lead.author_name,
@@ -191,7 +210,7 @@ export default function AdminLinkedInOutreachPage() {
     return whitelist.filter((entry) => {
       if (whitelistStatusFilter !== 'all' && entry.status !== whitelistStatusFilter) return false;
       if (!term) return true;
-      return `${entry.company_name} ${entry.email} ${entry.reply_status} ${entry.notes || ''}`
+      return `${entry.company_name} ${entry.hr_name || ''} ${entry.email || ''} ${entry.phone_number || ''} ${entry.whatsapp_number || ''} ${entry.reply_status} ${entry.notes || ''}`
         .toLowerCase()
         .includes(term);
     });
@@ -263,6 +282,8 @@ export default function AdminLinkedInOutreachPage() {
       lead,
       whitelistEntry: null,
       email: lead.primary_email || '',
+      phone: lead.primary_phone || '',
+      whatsapp: lead.whatsapp_number || '',
       companyName: lead.company_name || '',
       jobTitle: lead.job_title || '',
       authorName: lead.author_name || '',
@@ -280,14 +301,24 @@ export default function AdminLinkedInOutreachPage() {
       lead: latestLead,
       whitelistEntry: entry,
       email: entry.email || '',
+      phone: entry.phone_number || latestLead?.primary_phone || '',
+      whatsapp: entry.whatsapp_number || latestLead?.whatsapp_number || '',
       companyName: entry.company_name || '',
       jobTitle: latestLead?.job_title || 'your latest hiring update',
-      authorName: latestLead?.author_name || '',
+      authorName: entry.hr_name || latestLead?.author_name || '',
       sourceUrl: latestLead?.source_url || '',
     });
   };
 
-  const handleSendProposalSubmit = async ({ toEmail, companyName, subject, body }) => {
+  const handleSendProposalSubmit = async ({
+    toEmail,
+    companyName,
+    hrName,
+    phoneNumber,
+    whatsappNumber,
+    subject,
+    body,
+  }) => {
     setProposalSending(true);
     setProposalModalError('');
     setNotice('');
@@ -300,17 +331,19 @@ export default function AdminLinkedInOutreachPage() {
         to_email: toEmail,
         company_name: companyName,
         job_title: proposalModal.jobTitle,
-        author_name: proposalModal.authorName,
+        author_name: hrName || proposalModal.authorName,
+        phone_number: phoneNumber || proposalModal.phone || null,
+        whatsapp_number: whatsappNumber || proposalModal.whatsapp || null,
         source_url: proposalModal.sourceUrl,
         custom_subject: subject,
         custom_body: body,
-        bypass_cooldown: proposalModal.mode === 'manual',
+        bypass_cooldown: true,
       });
       setProposalModal((prev) => ({ ...prev, open: false }));
       setNotice(
         res?.skipped_cooldown
-          ? `Whitelisted ${companyName}, skipped email due to cooldown.`
-          : `Proposal sent from kiran@jobsinvizag.in to ${toEmail} (${companyName})!`,
+          ? `Saved ${companyName}, skipped email due to cooldown.`
+          : `Mail sent from kiran@jobsinvizag.in to ${toEmail} (${companyName})!`,
       );
       await loadAll();
     } catch (err) {
@@ -320,7 +353,7 @@ export default function AdminLinkedInOutreachPage() {
     }
   };
 
-  const handleWhitelistOnly = async (lead) => {
+  const handleSaveContactOnly = async (lead) => {
     setBusyLeadId(lead.id);
     setNotice('');
     setActionError('');
@@ -328,14 +361,62 @@ export default function AdminLinkedInOutreachPage() {
       await whitelistLeadDirectly(lead, {
         email: lead.primary_email,
         companyName: lead.company_name,
+        hrName: lead.author_name,
+        phone: lead.primary_phone,
+        whatsappNumber: lead.whatsapp_number,
       });
-      setNotice(`Whitelisted ${lead.company_name} (${lead.primary_email}) without sending email yet.`);
+      setNotice(
+        `Saved contact: ${lead.company_name}${lead.author_name ? ` (${lead.author_name})` : ''} for future reference.`,
+      );
       await loadAll();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Could not whitelist company.');
+      setActionError(err instanceof Error ? err.message : 'Could not save contact.');
     } finally {
       setBusyLeadId('');
     }
+  };
+
+  const handleExportContactsCsv = () => {
+    const csvEscape = (v) => {
+      const s = String(v ?? '');
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const headers = [
+      'Company Name',
+      'HR Name',
+      'Mail ID',
+      'Phone Number',
+      'WhatsApp Number',
+      'Status',
+      'Reply Status',
+      'Jobs Tracked',
+      'Proposals Sent',
+      'Last Job Detected',
+    ];
+    const rows = filteredWhitelist.map((w) =>
+      [
+        w.company_name,
+        w.hr_name || '',
+        w.email || '',
+        w.phone_number || '',
+        w.whatsapp_number || '',
+        w.status,
+        w.reply_status,
+        w.jobs_detected_count || 0,
+        w.proposals_sent_count || 0,
+        w.last_job_detected_at || '',
+      ]
+        .map(csvEscape)
+        .join(','),
+    );
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `linkedin-hr-contacts-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handlePublishLeadToSite = async (lead) => {
@@ -450,10 +531,10 @@ export default function AdminLinkedInOutreachPage() {
       {/* Fetch & DNS Hint Bar */}
       <section className="mb-6 flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h2 className="text-sm font-bold text-slate-900">Fetch New LinkedIn Leads (Does Not Auto-Publish)</h2>
+          <h2 className="text-sm font-bold text-slate-900">Fetch New LinkedIn Leads (Manual Send Mail Mode)</h2>
           <p className="mt-0.5 text-xs text-slate-600">
-            Extracts emails, company names &amp; job descriptions into the review queue. Whitelisted companies
-            are tracked &amp; emailed from <strong>kiran@jobsinvizag.in</strong> automatically.
+            Extracts Mail IDs, Phone/WhatsApp numbers, HR names, company names &amp; job descriptions for reference.
+            No automatic emails are sent—click <strong>Send Mail</strong> whenever you want to reach out.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -496,8 +577,8 @@ export default function AdminLinkedInOutreachPage() {
       <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="LinkedIn outreach sections">
         {[
           { id: 'review', label: `First-Time Review (${stats.pendingTotal})` },
-          { id: 'whitelist', label: `Whitelisted & Job Tracker (${stats.whitelistedCount})` },
-          { id: 'emails', label: `Sent Proposals & Templates (${emailLogs.length})` },
+          { id: 'whitelist', label: `Saved HR Contacts & Tracker (${stats.whitelistedCount})` },
+          { id: 'emails', label: `Sent Mails & Templates (${emailLogs.length})` },
         ].map((tab) => {
           const active = activeTab === tab.id;
           return (
@@ -531,9 +612,10 @@ export default function AdminLinkedInOutreachPage() {
           <div className="mb-4 flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
             <div className="flex flex-wrap gap-2">
               {[
-                { id: 'has_email', label: `Has Email (${stats.pendingWithEmail})` },
+                { id: 'has_email', label: `Has Mail (${stats.pendingWithEmail})` },
+                { id: 'has_phone', label: `Phone / WA (${stats.pendingWithPhone})` },
                 { id: 'all', label: `All Pending (${stats.pendingTotal})` },
-                { id: 'no_email', label: 'No Email Found' },
+                { id: 'no_email', label: 'No Mail ID' },
                 { id: 'linkedin_posts', label: 'Posts' },
                 { id: 'linkedin_jobs', label: 'Jobs' },
                 { id: 'published_to_site', label: 'Published' },
@@ -589,7 +671,7 @@ export default function AdminLinkedInOutreachPage() {
                   busy={busyLeadId === lead.id}
                   onSaveEdits={handleSaveLeadEdits}
                   onOpenProposalModal={openProposalModalForLead}
-                  onWhitelistOnly={handleWhitelistOnly}
+                  onSaveContactOnly={handleSaveContactOnly}
                   onPublishToSite={handlePublishLeadToSite}
                   onIgnore={(item) => handleIgnoreOrBlock(item, false)}
                   onBlock={(item) => handleIgnoreOrBlock(item, true)}
@@ -651,18 +733,28 @@ export default function AdminLinkedInOutreachPage() {
                 </button>
               ))}
             </div>
-            <div className="w-full lg:max-w-xs">
-              <label htmlFor="whitelist-search-input" className="block text-xs font-semibold text-slate-700">
-                Search companies or emails
-              </label>
-              <input
-                id="whitelist-search-input"
-                type="search"
-                value={whitelistSearch}
-                onChange={(e) => setWhitelistSearch(e.target.value)}
-                placeholder="Company, email, status..."
-                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
-              />
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="w-full lg:w-64">
+                <label htmlFor="whitelist-search-input" className="block text-xs font-semibold text-slate-700">
+                  Search company, HR, mail or phone
+                </label>
+                <input
+                  id="whitelist-search-input"
+                  type="search"
+                  value={whitelistSearch}
+                  onChange={(e) => setWhitelistSearch(e.target.value)}
+                  placeholder="Company, HR, email, mobile..."
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={filteredWhitelist.length === 0}
+                onClick={handleExportContactsCsv}
+                className="min-h-11 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-40"
+              >
+                Export Contacts CSV
+              </button>
             </div>
           </div>
 
@@ -686,9 +778,34 @@ export default function AdminLinkedInOutreachPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-base font-black text-slate-950">{entry.company_name}</h3>
-                          <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-900">
-                            {entry.email}
-                          </span>
+                          {entry.hr_name ? (
+                            <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-800">
+                              HR: {entry.hr_name}
+                            </span>
+                          ) : null}
+                          {entry.email ? (
+                            <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-900">
+                              {entry.email}
+                            </span>
+                          ) : null}
+                          {entry.phone_number ? (
+                            <a
+                              href={`tel:${entry.phone_number}`}
+                              className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-900 hover:underline"
+                            >
+                              📞 {entry.phone_number}
+                            </a>
+                          ) : null}
+                          {entry.whatsapp_number ? (
+                            <a
+                              href={formatWhatsAppHref(entry.whatsapp_number) || '#'}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-900 hover:underline"
+                            >
+                              WA: {entry.whatsapp_number} ↗
+                            </a>
+                          ) : null}
                           {inCooldown ? (
                             <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
                               {cooldownDays}d Cooldown Active
@@ -736,7 +853,7 @@ export default function AdminLinkedInOutreachPage() {
                             onClick={() => openFollowupModalForWhitelist(entry)}
                             className="min-h-11 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                           >
-                            Send Follow-up
+                            Send Mail
                           </button>
                         ) : null}
 
@@ -909,6 +1026,24 @@ export default function AdminLinkedInOutreachPage() {
             </p>
 
             <div className="mt-4 space-y-4">
+              <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={Boolean(templateForm.auto_send_proposals)}
+                  onChange={(e) =>
+                    setTemplateForm((f) => ({ ...f, auto_send_proposals: e.target.checked }))
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-cyan-600"
+                />
+                <span>
+                  <strong className="block text-slate-950">
+                    Auto-send follow-up emails on future jobs from whitelisted companies
+                  </strong>
+                  Leave unchecked (recommended) so emails are sent only when you click{' '}
+                  <strong>Send Mail</strong>.
+                </span>
+              </label>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700" htmlFor="cooldown-days">
                   Auto-Follow-Up Cooldown (days)
@@ -999,6 +1134,8 @@ export default function AdminLinkedInOutreachPage() {
         mode={proposalModal.mode}
         initialEmail={proposalModal.email}
         initialCompany={proposalModal.companyName}
+        initialPhone={proposalModal.phone}
+        initialWhatsapp={proposalModal.whatsapp}
         jobTitle={proposalModal.jobTitle}
         authorName={proposalModal.authorName}
         sourceUrl={proposalModal.sourceUrl}

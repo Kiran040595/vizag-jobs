@@ -5,7 +5,9 @@
 
 const EMAIL_RE = /(?:mailto:)?([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,24})/gi;
 const STRICT_EMAIL_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,24}$/;
-const PHONE_RE = /(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/g;
+const PHONE_RE = /(?:(?:\+?91|0)[\s.-]?)?[6-9](?:\d{4}[\s.-]?\d{5}|\d{3}[\s.-]?\d{3}[\s.-]?\d{3}|\d{2}[\s.-]?\d{3}[\s.-]?\d{4})\b/g;
+const WHATSAPP_URL_RE = /(?:wa\.me\/|api\.whatsapp\.com\/send\?[^\s]*?phone=)(\d{10,13})/gi;
+const WHATSAPP_LABEL_RE = /(?:whats\s*app|w\.?a\.?)(?:[\s,:-]*(?:no\.?|number|your|cv|resume|on|at|to|me|us))*[\s,:-]*((?:\+?91|0)?[\s.-]?[6-9](?:\d{4}[\s.-]?\d{5}|\d{3}[\s.-]?\d{3}[\s.-]?\d{3}|\d{2}[\s.-]?\d{3}[\s.-]?\d{4}))/gi;
 
 const IGNORED_EMAIL_LOCAL_PREFIXES = [
   'noreply',
@@ -104,21 +106,73 @@ export function isCorporateEmailDomain(domain) {
   return Boolean(d) && !GENERIC_FREE_EMAIL_DOMAINS.has(d);
 }
 
-export function extractPhonesFromText(...texts) {
+export function normalizeIndianPhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  const trimmed =
+    digits.length === 12 && digits.startsWith('91')
+      ? digits.slice(2)
+      : digits.length === 11 && digits.startsWith('0')
+        ? digits.slice(1)
+        : digits;
+  if (trimmed.length !== 10 || !/^[6-9]\d{9}$/.test(trimmed)) return null;
+  return `+91${trimmed}`;
+}
+
+export function formatWhatsAppHref(phone) {
+  const normalized = normalizeIndianPhone(phone);
+  if (!normalized) return null;
+  return `https://wa.me/${normalized.replace(/\D/g, '')}`;
+}
+
+export function extractWhatsAppNumbersFromText(...texts) {
   const seen = new Set();
   const out = [];
+  const push = (raw) => {
+    const norm = normalizeIndianPhone(raw);
+    if (!norm || seen.has(norm)) return;
+    seen.add(norm);
+    out.push(norm);
+  };
 
   for (const raw of texts) {
     const str = String(raw || '');
     if (!str) continue;
+    WHATSAPP_URL_RE.lastIndex = 0;
+    let match;
+    while ((match = WHATSAPP_URL_RE.exec(str)) !== null) {
+      push(match[1]);
+    }
+    WHATSAPP_LABEL_RE.lastIndex = 0;
+    while ((match = WHATSAPP_LABEL_RE.exec(str)) !== null) {
+      push(match[1]);
+    }
+  }
+
+  return out;
+}
+
+export function extractPhonesFromText(...texts) {
+  const seen = new Set();
+  const out = [];
+  const push = (raw) => {
+    const norm = normalizeIndianPhone(raw);
+    if (!norm || seen.has(norm)) return;
+    seen.add(norm);
+    out.push(norm);
+  };
+
+  for (const raw of texts) {
+    const str = String(raw || '');
+    if (!str) continue;
+    WHATSAPP_URL_RE.lastIndex = 0;
+    let waMatch;
+    while ((waMatch = WHATSAPP_URL_RE.exec(str)) !== null) {
+      push(waMatch[1]);
+    }
     PHONE_RE.lastIndex = 0;
     let match;
     while ((match = PHONE_RE.exec(str)) !== null) {
-      const digits = String(match[0] || '').replace(/\D/g, '');
-      const normalized = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits;
-      if (normalized.length !== 10 || seen.has(normalized)) continue;
-      seen.add(normalized);
-      out.push(`+91${normalized}`);
+      push(match[0]);
     }
   }
 
@@ -215,10 +269,19 @@ export function extractLinkedInLeadFromJob(job) {
 
   const phones = extractPhonesFromText(
     ...(Array.isArray(job?.extracted_phones) ? job.extracted_phones : []),
+    job?.primary_phone,
+    job?.whatsapp_number,
     job?.apply_link,
     job?.apply_url,
     jobDescription,
   );
+  const whatsappNumbers = extractWhatsAppNumbersFromText(
+    job?.whatsapp_number,
+    job?.apply_link,
+    job?.apply_url,
+    jobDescription,
+  );
+  const mergedPhones = [...new Set([...phones, ...whatsappNumbers])];
 
   const companyName = cleanLeadCompanyName(job?.company || job?.company_name);
   const jobTitle = String(job?.title || job?.job_title || 'Job opening').trim().slice(0, 180) || 'Job opening';
@@ -241,7 +304,9 @@ export function extractLinkedInLeadFromJob(job) {
     salary: String(job?.salary || '').trim() || null,
     extracted_emails: emails,
     primary_email: emails[0] || null,
-    extracted_phones: phones,
+    extracted_phones: mergedPhones,
+    primary_phone: mergedPhones[0] || null,
+    whatsapp_number: whatsappNumbers[0] || null,
     posted_at: job?.posted_at || null,
     raw_payload: {
       slug: job?.slug || null,
@@ -285,7 +350,27 @@ export function findMatchingWhitelistEntry(lead, whitelistEntries = []) {
     }
   }
 
-  // 2. Normalized company name match
+  // 2. Exact phone / WhatsApp match
+  const leadPhones = new Set(
+    [
+      lead?.primary_phone,
+      lead?.whatsapp_number,
+      ...(Array.isArray(lead?.extracted_phones) ? lead.extracted_phones : []),
+    ]
+      .map((p) => normalizeIndianPhone(p))
+      .filter(Boolean),
+  );
+  if (leadPhones.size > 0) {
+    for (const entry of whitelistEntries) {
+      const p1 = normalizeIndianPhone(entry?.phone_number);
+      const p2 = normalizeIndianPhone(entry?.whatsapp_number);
+      if ((p1 && leadPhones.has(p1)) || (p2 && leadPhones.has(p2))) {
+        return entry;
+      }
+    }
+  }
+
+  // 3. Normalized company name match
   const normLeadCompany = normalizeCompanyKey(lead?.company_name);
   if (normLeadCompany) {
     for (const entry of whitelistEntries) {

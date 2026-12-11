@@ -29,6 +29,8 @@ type RequestBody = {
   company_name?: string;
   job_title?: string;
   author_name?: string | null;
+  phone_number?: string | null;
+  whatsapp_number?: string | null;
   source_url?: string | null;
   custom_subject?: string;
   custom_body?: string;
@@ -189,6 +191,9 @@ Deno.serve(async (req) => {
   }
 
   const companyName = String(body.company_name || 'Unknown').trim() || 'Unknown';
+  const hrName = String(body.author_name || '').trim() || null;
+  const phoneNumber = String(body.phone_number || '').trim() || null;
+  const whatsappNumber = String(body.whatsapp_number || '').trim() || null;
   const normalizedCompany = normalizeCompanyKey(companyName);
   const emailDomain = toEmail.split('@')[1] || null;
   const nowIso = new Date().toISOString();
@@ -230,6 +235,9 @@ Deno.serve(async (req) => {
         normalized_company_name: normalizedCompany,
         email: toEmail,
         email_domain: emailDomain,
+        hr_name: hrName,
+        phone_number: phoneNumber,
+        whatsapp_number: whatsappNumber,
         status: 'whitelisted',
         first_whitelisted_at: nowIso,
         jobs_detected_count: body.lead_id ? 1 : 0,
@@ -252,6 +260,9 @@ Deno.serve(async (req) => {
             : String(whitelistRow.company_name || 'Unknown'),
         normalized_company_name:
           normalizedCompany || String(whitelistRow.normalized_company_name || ''),
+        hr_name: hrName || (whitelistRow.hr_name as string | null) || null,
+        phone_number: phoneNumber || (whitelistRow.phone_number as string | null) || null,
+        whatsapp_number: whatsappNumber || (whitelistRow.whatsapp_number as string | null) || null,
         status: 'whitelisted',
         first_whitelisted_at: (whitelistRow.first_whitelisted_at as string | null) || nowIso,
       })
@@ -272,6 +283,9 @@ Deno.serve(async (req) => {
       .from('linkedin_leads')
       .update({
         primary_email: toEmail,
+        author_name: hrName,
+        primary_phone: phoneNumber,
+        whatsapp_number: whatsappNumber,
         company_name: companyName,
         normalized_company_name: normalizedCompany,
         review_status: 'whitelisted',

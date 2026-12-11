@@ -12,7 +12,9 @@ import {
   extractEmailsFromText,
   extractLinkedInLeadFromJob,
   extractPhonesFromText,
+  extractWhatsAppNumbersFromText,
   findMatchingWhitelistEntry,
+  formatWhatsAppHref,
   isValidEmailAddress,
   isWithinCooldown,
   normalizeCompanyKey,
@@ -41,9 +43,13 @@ describe('linkedinLeadExtractor', () => {
     assert.equal(isValidEmailAddress('logo@2x.png'), false);
   });
 
-  it('extracts and normalizes Indian mobile numbers', () => {
-    const phones = extractPhonesFromText('WhatsApp CV on +91 98480 12345 or 9848012345 or 91234-56789');
-    assert.deepEqual(phones, ['+919848012345', '+919123456789']);
+  it('extracts and normalizes Indian mobile and WhatsApp numbers', () => {
+    const text = 'WhatsApp CV on +91 98480 12345 or https://wa.me/919123456789 or call 09848012345';
+    const phones = extractPhonesFromText(text);
+    const wa = extractWhatsAppNumbersFromText(text);
+    assert.deepEqual(phones, ['+919123456789', '+919848012345']);
+    assert.deepEqual(wa, ['+919123456789', '+919848012345']);
+    assert.equal(formatWhatsAppHref('+919848012345'), 'https://wa.me/919848012345');
   });
 
   it('normalizes company names for repeat matching and rejects placeholders', () => {
@@ -71,6 +77,8 @@ describe('linkedinLeadExtractor', () => {
     assert.equal(lead.primary_email, 'talent@coastalinfotech.in');
     assert.deepEqual(lead.extracted_emails, ['talent@coastalinfotech.in']);
     assert.deepEqual(lead.extracted_phones, ['+919988776655']);
+    assert.equal(lead.primary_phone, '+919988776655');
+    assert.equal(lead.whatsapp_number, '+919988776655');
     assert.equal(lead.company_name, 'Coastal Infotech Pvt Ltd');
     assert.equal(lead.normalized_company_name, 'coastal infotech');
     assert.equal(lead.job_title, 'React Developer');
@@ -92,6 +100,13 @@ describe('linkedinLeadExtractor', () => {
     assert.equal(
       findMatchingWhitelistEntry({ primary_email: 'jobs@coastal.in', company_name: 'Coastal Infotech Pvt Ltd' }, whitelist)?.id,
       'w1',
+    );
+    assert.equal(
+      findMatchingWhitelistEntry(
+        { primary_email: null, whatsapp_number: '9988776655', company_name: 'Different Name' },
+        [{ id: 'w3', company_name: 'WA Co', email: null, whatsapp_number: '+919988776655', status: 'whitelisted' }],
+      )?.id,
+      'w3',
     );
     assert.equal(
       findMatchingWhitelistEntry({ primary_email: null, company_name: 'Spam Consultancy' }, whitelist)?.status,
@@ -135,7 +150,12 @@ describe('linkedinProposalTemplate', () => {
   });
 });
 
-function createMockSupabase({ initialLeads = [], initialWhitelist = [], cooldownDays = 7 } = {}) {
+function createMockSupabase({
+  initialLeads = [],
+  initialWhitelist = [],
+  cooldownDays = 7,
+  autoSendProposals = false,
+} = {}) {
   const leads = [...initialLeads];
   const whitelist = [...initialWhitelist];
   const emails = [];
@@ -191,7 +211,11 @@ function createMockSupabase({ initialLeads = [], initialWhitelist = [], cooldown
               return {
                 maybeSingle: () =>
                   Promise.resolve({
-                    data: { cooldown_days: cooldownDays, from_email: 'kiran@jobsinvizag.in' },
+                    data: {
+                      cooldown_days: cooldownDays,
+                      from_email: 'kiran@jobsinvizag.in',
+                      auto_send_proposals: autoSendProposals,
+                    },
                     error: null,
                   }),
               };
@@ -300,6 +324,7 @@ describe('processLinkedInLeadsBatch', () => {
       dryRun: false,
       supabase: mockDb,
       sendProposalFn,
+      autoSendOverride: true,
       now,
       log: () => {},
     });
@@ -327,5 +352,50 @@ describe('processLinkedInLeadsBatch', () => {
     const pendingLead = mockDb._state.leads.find((l) => l.review_status === 'pending_review');
     assert.equal(pendingLead.primary_email, 'jobs@newvizaglabs.com');
     assert.equal(pendingLead.company_name, 'New Vizag Labs');
+  });
+
+  it('does not auto-send emails when auto_send_proposals is false (manual Send Mail mode)', async () => {
+    const mockDb = createMockSupabase({
+      autoSendProposals: false,
+      initialWhitelist: [
+        {
+          id: 'wl-1',
+          company_name: 'Trusted Vizag Tech',
+          normalized_company_name: 'trusted vizag tech',
+          email: 'hr@trustedvizag.in',
+          status: 'whitelisted',
+          last_proposal_sent_at: null,
+          proposals_sent_count: 0,
+          jobs_detected_count: 1,
+        },
+      ],
+    });
+    let sendCount = 0;
+    const result = await processLinkedInLeadsBatch({
+      fetchedJobs: [
+        {
+          title: 'Frontend Dev',
+          company: 'Trusted Vizag Tech',
+          author_name: 'Kiran HR',
+          source_kind: 'linkedin_post',
+          source_url: 'https://www.linkedin.com/posts/trusted-frontend',
+          linkedin_post_text: 'Send CV on WhatsApp 9988776655 or hr@trustedvizag.in',
+        },
+      ],
+      dryRun: false,
+      supabase: mockDb,
+      sendProposalFn: async () => {
+        sendCount += 1;
+        return { ok: true };
+      },
+      log: () => {},
+    });
+
+    assert.equal(sendCount, 0);
+    assert.equal(result.stats.proposalsSent, 0);
+    assert.equal(result.stats.whitelistedMatched, 1);
+    assert.equal(mockDb._state.whitelist[0].jobs_detected_count, 2);
+    assert.equal(mockDb._state.whitelist[0].hr_name, 'Kiran HR');
+    assert.equal(mockDb._state.whitelist[0].whatsapp_number, '+919988776655');
   });
 });

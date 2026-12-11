@@ -54,7 +54,7 @@ async function fetchWhitelistAndCooldown(supabase) {
 
   const { data: settings } = await supabase
     .from('linkedin_outreach_settings')
-    .select('cooldown_days, from_email')
+    .select('cooldown_days, from_email, auto_send_proposals')
     .eq('id', 'default')
     .maybeSingle();
 
@@ -62,6 +62,7 @@ async function fetchWhitelistAndCooldown(supabase) {
     whitelist: whitelist || [],
     cooldownDays: Number(settings?.cooldown_days ?? 7),
     fromEmail: settings?.from_email || 'kiran@jobsinvizag.in',
+    autoSendProposals: Boolean(settings?.auto_send_proposals),
   };
 }
 
@@ -80,12 +81,16 @@ export async function processLinkedInLeadsBatch({
   maxLeads = pipelineConfig.maxJobs,
   supabase: supabaseOverride = null,
   sendProposalFn = sendLinkedInProposalViaEdge,
+  autoSendOverride = null,
   now = new Date(),
   log = console.log,
 }) {
   const supabase = supabaseOverride || getSupabaseAdmin();
   const existingKeys = await fetchExistingLeadKeys(supabase);
-  const { whitelist, cooldownDays, fromEmail } = await fetchWhitelistAndCooldown(supabase);
+  const { whitelist, cooldownDays, fromEmail, autoSendProposals } =
+    await fetchWhitelistAndCooldown(supabase);
+  const shouldAutoSend =
+    autoSendOverride !== null ? Boolean(autoSendOverride) : autoSendProposals;
 
   const stats = {
     fetched: fetchedJobs.length,
@@ -210,10 +215,26 @@ export async function processLinkedInLeadsBatch({
           .update({
             jobs_detected_count: nextDetectedCount,
             last_job_detected_at: nowIso,
+            hr_name: matched.hr_name || lead.author_name || null,
+            phone_number: matched.phone_number || lead.primary_phone || null,
+            whatsapp_number: matched.whatsapp_number || lead.whatsapp_number || null,
           })
           .eq('id', matched.id);
         matched.jobs_detected_count = nextDetectedCount;
         matched.last_job_detected_at = nowIso;
+      }
+
+      if (!shouldAutoSend) {
+        entries.push({
+          key: dedupeLower,
+          title: lead.job_title,
+          company: lead.company_name,
+          applyLink: lead.apply_link || lead.source_url || '',
+          sourceUrl: lead.source_url || '',
+          status: 'lead_whitelisted_cooldown',
+          reason: 'Whitelisted/saved contact tracked (manual Send Mail mode)',
+        });
+        continue;
       }
 
       const targetEmail =
@@ -270,6 +291,8 @@ export async function processLinkedInLeadsBatch({
           company_name: matched.company_name || lead.company_name,
           job_title: lead.job_title,
           author_name: lead.author_name,
+          phone_number: lead.primary_phone,
+          whatsapp_number: lead.whatsapp_number,
           source_url: lead.source_url,
           dry_run: dryRun,
         });

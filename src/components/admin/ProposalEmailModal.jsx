@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  DEFAULT_FOLLOWUP_BODY,
-  DEFAULT_FOLLOWUP_SUBJECT,
   DEFAULT_PROPOSAL_BODY,
   DEFAULT_PROPOSAL_SUBJECT,
   renderProposalTemplate,
@@ -12,6 +10,8 @@ export default function ProposalEmailModal({
   mode = 'whitelist_and_send', // 'whitelist_and_send' | 'manual'
   initialEmail = '',
   initialCompany = '',
+  initialPhone = '',
+  initialWhatsapp = '',
   jobTitle = '',
   authorName = '',
   sourceUrl = '',
@@ -24,6 +24,9 @@ export default function ProposalEmailModal({
   const dialogRef = useRef(null);
   const [toEmail, setToEmail] = useState(initialEmail);
   const [companyName, setCompanyName] = useState(initialCompany);
+  const [hrName, setHrName] = useState(authorName);
+  const [phoneNumber, setPhoneNumber] = useState(initialPhone);
+  const [whatsappNumber, setWhatsappNumber] = useState(initialWhatsapp);
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
 
@@ -31,14 +34,12 @@ export default function ProposalEmailModal({
     if (!open) return;
     setToEmail(initialEmail || '');
     setCompanyName(initialCompany || '');
+    setHrName(authorName || '');
+    setPhoneNumber(initialPhone || '');
+    setWhatsappNumber(initialWhatsapp || '');
 
-    const isFollowup = mode === 'manual';
-    const rawSub = isFollowup
-      ? settings?.followup_subject || DEFAULT_FOLLOWUP_SUBJECT
-      : settings?.default_subject || DEFAULT_PROPOSAL_SUBJECT;
-    const rawBody = isFollowup
-      ? settings?.followup_body || DEFAULT_FOLLOWUP_BODY
-      : settings?.default_body || DEFAULT_PROPOSAL_BODY;
+    const rawSub = settings?.default_subject || DEFAULT_PROPOSAL_SUBJECT;
+    const rawBody = settings?.default_body || DEFAULT_PROPOSAL_BODY;
 
     const vars = {
       company_name: initialCompany,
@@ -48,7 +49,18 @@ export default function ProposalEmailModal({
     };
     setSubject(renderProposalTemplate(rawSub, vars));
     setBody(renderProposalTemplate(rawBody, vars));
-  }, [open, mode, initialEmail, initialCompany, jobTitle, authorName, sourceUrl, settings]);
+  }, [
+    open,
+    mode,
+    initialEmail,
+    initialCompany,
+    initialPhone,
+    initialWhatsapp,
+    jobTitle,
+    authorName,
+    sourceUrl,
+    settings,
+  ]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -67,6 +79,9 @@ export default function ProposalEmailModal({
     onSubmit?.({
       toEmail: toEmail.trim(),
       companyName: companyName.trim(),
+      hrName: hrName.trim(),
+      phoneNumber: phoneNumber.trim(),
+      whatsappNumber: whatsappNumber.trim(),
       subject: subject.trim(),
       body: body.trim(),
     });
@@ -84,9 +99,7 @@ export default function ProposalEmailModal({
       <form onSubmit={handleSubmit} className="flex max-h-[90vh] flex-col">
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <div className="min-w-0">
-            <h2 className="text-lg font-black text-slate-950">
-              {mode === 'manual' ? 'Send Follow-up Proposal' : 'Whitelist & Send Proposal Email'}
-            </h2>
+            <h2 className="text-lg font-black text-slate-950">Send Proposal Mail</h2>
             <p className="mt-0.5 text-xs text-slate-600">
               From: <span className="font-semibold text-cyan-800">kiran@jobsinvizag.in</span> (via Resend) · Reply-To:{' '}
               <span className="font-semibold">kiran@jobsinvizag.in</span>
@@ -112,7 +125,7 @@ export default function ProposalEmailModal({
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-semibold text-slate-700" htmlFor="proposal-to-email">
-                Recipient Email *
+                Recipient Mail ID *
               </label>
               <input
                 id="proposal-to-email"
@@ -139,6 +152,37 @@ export default function ProposalEmailModal({
                 className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
               />
             </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700" htmlFor="proposal-hr-name">
+                HR / Contact Name
+              </label>
+              <input
+                id="proposal-hr-name"
+                type="text"
+                value={hrName}
+                onChange={(e) => setHrName(e.target.value)}
+                placeholder="HR Name"
+                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700" htmlFor="proposal-phone">
+                Phone / WhatsApp (saved for reference)
+              </label>
+              <input
+                id="proposal-phone"
+                type="text"
+                value={whatsappNumber || phoneNumber}
+                onChange={(e) => {
+                  setPhoneNumber(e.target.value);
+                  setWhatsappNumber(e.target.value);
+                }}
+                placeholder="+91..."
+                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
+              />
+            </div>
           </div>
 
           <div>
@@ -161,7 +205,7 @@ export default function ProposalEmailModal({
             </label>
             <textarea
               id="proposal-body"
-              rows={10}
+              rows={11}
               required
               value={body}
               onChange={(e) => setBody(e.target.value)}
@@ -170,9 +214,9 @@ export default function ProposalEmailModal({
           </div>
 
           <p className="rounded-xl border border-cyan-100 bg-cyan-50 px-3 py-2 text-xs text-cyan-900">
-            Future new LinkedIn jobs from <strong>{companyName || 'this company'}</strong> will be tracked
-            automatically. Auto-follow-up emails respect your{' '}
-            <strong>{settings?.cooldown_days ?? 7}-day cooldown</strong> so they are never spammed.
+            Sending saves <strong>{companyName || 'this company'}</strong> &amp; contact details to your Saved HR
+            Contacts directory. Future new jobs are tracked without auto-emailing until you click{' '}
+            <strong>Send Mail</strong>.
           </p>
         </div>
 
@@ -190,11 +234,7 @@ export default function ProposalEmailModal({
             disabled={sending}
             className="min-h-11 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {sending
-              ? 'Sending…'
-              : mode === 'manual'
-                ? 'Send Follow-up Email'
-                : 'Whitelist & Send Proposal'}
+            {sending ? 'Sending…' : 'Send Mail'}
           </button>
         </div>
       </form>

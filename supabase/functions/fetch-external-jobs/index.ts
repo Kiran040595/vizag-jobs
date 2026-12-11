@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.8';
 import {
   extractEmailsFromText,
   extractPhonesFromText,
+  extractWhatsAppNumbersFromText,
 } from '../_shared/linkedin-lead-extractor.ts';
 import {
   apifyErrorsBlockFirecrawlFallback,
@@ -110,6 +111,8 @@ type ExtractedJob = {
   extracted_emails?: string[];
   primary_email?: string | null;
   extracted_phones?: string[];
+  primary_phone?: string | null;
+  whatsapp_number?: string | null;
   category?: string | null;
 };
 
@@ -168,6 +171,8 @@ type SiteJobRecord = {
   extracted_emails?: string[];
   primary_email?: string | null;
   extracted_phones?: string[];
+  primary_phone?: string | null;
+  whatsapp_number?: string | null;
   json_ld?: Record<string, unknown> | null;
   seo_meta?: {
     json_ld?: Record<string, unknown> | null;
@@ -2100,6 +2105,15 @@ function toSiteJobRecord(raw: ExtractedJob, referenceIso: string): SiteJobRecord
       md,
       raw.summary,
     ),
+    primary_phone:
+      extractPhonesFromText(
+        ...(Array.isArray(raw.extracted_phones) ? raw.extracted_phones : []),
+        raw.apply_url,
+        md,
+        raw.summary,
+      )[0] ?? null,
+    whatsapp_number:
+      extractWhatsAppNumbersFromText(raw.apply_url, md, raw.summary)[0] ?? null,
     status: 'draft',
     is_featured: false,
     source_kind: raw.source_kind ?? (sourceName === 'naukri.com' ? 'naukri' : 'linkedin_job'),

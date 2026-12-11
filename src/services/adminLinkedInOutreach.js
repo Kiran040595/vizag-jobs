@@ -8,6 +8,7 @@ import {
   findMatchingWhitelistEntry,
   isValidEmailAddress,
   normalizeCompanyKey,
+  normalizeIndianPhone,
 } from '../lib/linkedinLeadExtractor.js';
 import { recoverPublishableFieldsFromOriginal } from '../lib/jobPublishQuality.js';
 
@@ -107,11 +108,19 @@ export async function updateLinkedInLeadFields(leadId, fields) {
   const client = assertSupabase();
   const companyName = cleanLeadCompanyName(fields.company_name);
   const primaryEmail = String(fields.primary_email || '').trim().toLowerCase() || null;
+  const primaryPhone =
+    normalizeIndianPhone(fields.primary_phone) || String(fields.primary_phone || '').trim() || null;
+  const whatsappNumber =
+    normalizeIndianPhone(fields.whatsapp_number) || String(fields.whatsapp_number || '').trim() || null;
+  const authorName = String(fields.author_name || '').trim() || null;
 
   const { data, error } = await client
     .from('linkedin_leads')
     .update({
       primary_email: primaryEmail,
+      primary_phone: primaryPhone,
+      whatsapp_number: whatsappNumber,
+      author_name: authorName,
       company_name: companyName,
       normalized_company_name: normalizeCompanyKey(companyName),
       job_title: String(fields.job_title || 'Job opening').trim() || 'Job opening',
@@ -154,22 +163,50 @@ export async function sendLinkedInProposal(accessToken, payload) {
   return data;
 }
 
-export async function whitelistLeadDirectly(lead, { email, companyName }) {
+export async function whitelistLeadDirectly(
+  lead,
+  { email, companyName, hrName, phone, whatsappNumber } = {},
+) {
   const client = assertSupabase();
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  if (!isValidEmailAddress(cleanEmail)) {
-    throw new Error('Please enter a valid recruiter/company email address.');
+  const cleanEmail = String(email || lead?.primary_email || '').trim().toLowerCase();
+  const validEmail = isValidEmailAddress(cleanEmail) ? cleanEmail : null;
+  const cleanPhone =
+    normalizeIndianPhone(phone ?? lead?.primary_phone) ||
+    String(phone ?? lead?.primary_phone ?? '').trim() ||
+    null;
+  const cleanWhatsapp =
+    normalizeIndianPhone(whatsappNumber ?? lead?.whatsapp_number) ||
+    String(whatsappNumber ?? lead?.whatsapp_number ?? '').trim() ||
+    null;
+
+  if (!validEmail && !cleanPhone && !cleanWhatsapp) {
+    throw new Error('Please enter at least a valid email, phone number, or WhatsApp number to save this contact.');
   }
 
   const cleanCompany = cleanLeadCompanyName(companyName || lead?.company_name);
+  const cleanHrName = String(hrName ?? lead?.author_name ?? '').trim() || null;
   const normCompany = normalizeCompanyKey(cleanCompany);
   const nowIso = new Date().toISOString();
 
-  const { data: existing } = await client
-    .from('linkedin_outreach_whitelist')
-    .select('*')
-    .ilike('email', cleanEmail)
-    .maybeSingle();
+  let existing = null;
+  if (validEmail) {
+    const { data } = await client
+      .from('linkedin_outreach_whitelist')
+      .select('*')
+      .ilike('email', validEmail)
+      .maybeSingle();
+    existing = data;
+  }
+  if (!existing && (cleanPhone || cleanWhatsapp)) {
+    const lookupPhone = cleanPhone || cleanWhatsapp;
+    const { data } = await client
+      .from('linkedin_outreach_whitelist')
+      .select('*')
+      .or(`phone_number.eq.${lookupPhone},whatsapp_number.eq.${lookupPhone}`)
+      .limit(1)
+      .maybeSingle();
+    existing = data;
+  }
 
   let whitelistRow;
   if (existing) {
@@ -178,6 +215,11 @@ export async function whitelistLeadDirectly(lead, { email, companyName }) {
       .update({
         company_name: cleanCompany !== 'Unknown' ? cleanCompany : existing.company_name,
         normalized_company_name: normCompany || existing.normalized_company_name,
+        email: validEmail || existing.email || null,
+        email_domain: validEmail ? extractEmailDomain(validEmail) : existing.email_domain,
+        hr_name: cleanHrName || existing.hr_name || null,
+        phone_number: cleanPhone || existing.phone_number || null,
+        whatsapp_number: cleanWhatsapp || existing.whatsapp_number || null,
         status: 'whitelisted',
         first_whitelisted_at: existing.first_whitelisted_at || nowIso,
       })
@@ -192,8 +234,11 @@ export async function whitelistLeadDirectly(lead, { email, companyName }) {
       .insert({
         company_name: cleanCompany,
         normalized_company_name: normCompany,
-        email: cleanEmail,
-        email_domain: extractEmailDomain(cleanEmail),
+        email: validEmail,
+        email_domain: validEmail ? extractEmailDomain(validEmail) : null,
+        hr_name: cleanHrName,
+        phone_number: cleanPhone,
+        whatsapp_number: cleanWhatsapp,
         status: 'whitelisted',
         first_whitelisted_at: nowIso,
         jobs_detected_count: lead?.id ? 1 : 0,
@@ -209,7 +254,10 @@ export async function whitelistLeadDirectly(lead, { email, companyName }) {
     await client
       .from('linkedin_leads')
       .update({
-        primary_email: cleanEmail,
+        primary_email: validEmail,
+        primary_phone: cleanPhone,
+        whatsapp_number: cleanWhatsapp,
+        author_name: cleanHrName,
         company_name: cleanCompany,
         normalized_company_name: normCompany,
         review_status: 'whitelisted',
@@ -371,10 +419,12 @@ export async function publishLeadToSite(accessToken, lead, { status = 'published
  */
 export async function saveFetchedLinkedInJobsAsLeads(siteJobs = [], accessToken = '') {
   const client = assertSupabase();
-  const [existingLeads, whitelist] = await Promise.all([
+  const [existingLeads, whitelist, settings] = await Promise.all([
     fetchLinkedInLeads(),
     fetchWhitelistEntries(),
+    fetchOutreachSettings().catch(() => null),
   ]);
+  const autoSendEnabled = Boolean(settings?.auto_send_proposals);
 
   const existingKeys = new Set(existingLeads.map((row) => String(row.dedupe_key || '').toLowerCase()));
   const seenBatch = new Set();
@@ -428,7 +478,13 @@ export async function saveFetchedLinkedInJobsAsLeads(siteJobs = [], accessToken 
       const nextCount = Number(matched.jobs_detected_count || 0) + 1;
       await client
         .from('linkedin_outreach_whitelist')
-        .update({ jobs_detected_count: nextCount, last_job_detected_at: nowIso })
+        .update({
+          jobs_detected_count: nextCount,
+          last_job_detected_at: nowIso,
+          hr_name: matched.hr_name || lead.author_name || null,
+          phone_number: matched.phone_number || lead.primary_phone || null,
+          whatsapp_number: matched.whatsapp_number || lead.whatsapp_number || null,
+        })
         .eq('id', matched.id);
       matched.jobs_detected_count = nextCount;
       matched.last_job_detected_at = nowIso;
@@ -438,7 +494,7 @@ export async function saveFetchedLinkedInJobsAsLeads(siteJobs = [], accessToken 
       const targetEmail =
         (isValidEmailAddress(lead.primary_email) ? lead.primary_email : null) ||
         (isValidEmailAddress(matched.email) ? matched.email : null);
-      if (targetEmail && accessToken) {
+      if (autoSendEnabled && targetEmail && accessToken) {
         try {
           const res = await sendLinkedInProposal(accessToken, {
             action: 'new_job_followup',
