@@ -8,10 +8,12 @@ import { useAdminAuth } from '../hooks/useAdminAuth';
 import { formatWhatsAppHref, isWithinCooldown } from '../lib/linkedinLeadExtractor';
 import {
   buildProposalMailUrls,
+  buildWhatsAppComposeUrl,
   DEFAULT_FOLLOWUP_BODY,
   DEFAULT_FOLLOWUP_SUBJECT,
   DEFAULT_PROPOSAL_BODY,
   DEFAULT_PROPOSAL_SUBJECT,
+  DEFAULT_WHATSAPP_BODY,
   renderProposalTemplate,
 } from '../lib/linkedinProposalTemplate';
 import {
@@ -22,6 +24,7 @@ import {
   ignoreOrBlockLead,
   publishLeadToSite,
   recordManualGmailOutreach,
+  recordManualWhatsAppOutreach,
   saveFetchedLinkedInJobsAsLeads,
   saveOutreachSettings,
   sendLinkedInProposal,
@@ -99,6 +102,7 @@ export default function AdminLinkedInOutreachPage() {
     cooldown_days: 7,
     default_subject: DEFAULT_PROPOSAL_SUBJECT,
     default_body: DEFAULT_PROPOSAL_BODY,
+    whatsapp_body: DEFAULT_WHATSAPP_BODY,
     followup_subject: DEFAULT_FOLLOWUP_SUBJECT,
     followup_body: DEFAULT_FOLLOWUP_BODY,
   });
@@ -124,6 +128,7 @@ export default function AdminLinkedInOutreachPage() {
           cooldown_days: Number(settingsRow.cooldown_days ?? 7),
           default_subject: settingsRow.default_subject || DEFAULT_PROPOSAL_SUBJECT,
           default_body: settingsRow.default_body || DEFAULT_PROPOSAL_BODY,
+          whatsapp_body: settingsRow.whatsapp_body || DEFAULT_WHATSAPP_BODY,
           followup_subject: settingsRow.followup_subject || DEFAULT_FOLLOWUP_SUBJECT,
           followup_body: settingsRow.followup_body || DEFAULT_FOLLOWUP_BODY,
         });
@@ -386,6 +391,37 @@ export default function AdminLinkedInOutreachPage() {
       await loadAll();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Opened Gmail, but failed logging contact.');
+    }
+  };
+
+  const handleWhatsAppOutreachLog = async ({
+    lead,
+    whitelistEntry = null,
+    toPhone,
+    email = '',
+    companyName,
+    hrName,
+    phoneNumber,
+    whatsappNumber,
+    messageText,
+  }) => {
+    try {
+      await recordManualWhatsAppOutreach({
+        lead,
+        whitelistEntry,
+        toPhone,
+        email,
+        companyName,
+        hrName,
+        phoneNumber,
+        whatsappNumber,
+        messageText,
+      });
+      setProposalModal((prev) => ({ ...prev, open: false }));
+      setNotice(`Opened WhatsApp for ${toPhone} (${companyName}) and logged outreach in your tracker.`);
+      await loadAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Opened WhatsApp, but failed logging outreach.');
     }
   };
 
@@ -709,6 +745,7 @@ export default function AdminLinkedInOutreachPage() {
                   onSaveEdits={handleSaveLeadEdits}
                   onOpenProposalModal={openProposalModalForLead}
                   onQuickGmail={handleGmailOutreachLog}
+                  onQuickWhatsApp={handleWhatsAppOutreachLog}
                   onSaveContactOnly={handleSaveContactOnly}
                   onPublishToSite={handlePublishLeadToSite}
                   onIgnore={(item) => handleIgnoreOrBlock(item, false)}
@@ -940,6 +977,47 @@ export default function AdminLinkedInOutreachPage() {
                                 Gmail ↗
                               </a>
                             ) : null}
+                            {(() => {
+                              const targetPhone = entry.whatsapp_number || entry.phone_number;
+                              if (!targetPhone) return null;
+                              const latestJob = trackedJobs[0] || null;
+                              const waMessage = renderProposalTemplate(
+                                settings?.whatsapp_body || DEFAULT_WHATSAPP_BODY,
+                                {
+                                  company_name: entry.company_name,
+                                  job_title: latestJob?.job_title || 'your latest hiring update',
+                                  author_name: entry.hr_name || latestJob?.author_name,
+                                },
+                              );
+                              const waHref = buildWhatsAppComposeUrl({
+                                phone: targetPhone,
+                                messageText: waMessage,
+                              });
+                              if (!waHref) return null;
+                              return (
+                                <a
+                                  href={waHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() =>
+                                    handleWhatsAppOutreachLog({
+                                      lead: latestJob,
+                                      whitelistEntry: entry,
+                                      toPhone: targetPhone,
+                                      email: entry.email || '',
+                                      companyName: entry.company_name,
+                                      hrName: entry.hr_name,
+                                      phoneNumber: entry.phone_number,
+                                      whatsappNumber: entry.whatsapp_number,
+                                      messageText: waMessage,
+                                    })
+                                  }
+                                  className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#25D366] px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-[#1ebe5d]"
+                                >
+                                  Send WhatsApp ↗
+                                </a>
+                              );
+                            })()}
                             <button
                               type="button"
                               disabled={isBusy}
@@ -1094,10 +1172,17 @@ export default function AdminLinkedInOutreachPage() {
                         >
                           {log.send_status}
                         </span>
+                        {log.channel === 'whatsapp' ? (
+                          <span className="rounded-full bg-[#25D366]/20 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-900">
+                            WhatsApp
+                          </span>
+                        ) : null}
                         <span className="font-bold text-slate-900">
-                          {log.whitelist?.company_name || log.to_email}
+                          {log.whitelist?.company_name || log.to_phone || log.to_email}
                         </span>
-                        <span className="text-slate-500">→ {log.to_email}</span>
+                        <span className="text-slate-500">
+                          → {log.channel === 'whatsapp' ? log.to_phone || log.to_email : log.to_email}
+                        </span>
                       </div>
                       <span className="text-[11px] text-slate-500">{formatDateTime(log.sent_at)}</span>
                     </div>
@@ -1184,6 +1269,20 @@ export default function AdminLinkedInOutreachPage() {
               </div>
 
               <div>
+                <label className="block text-xs font-semibold text-emerald-800" htmlFor="whatsapp-body">
+                  WhatsApp Outreach Template
+                </label>
+                <textarea
+                  id="whatsapp-body"
+                  rows={6}
+                  required
+                  value={templateForm.whatsapp_body}
+                  onChange={(e) => setTemplateForm((f) => ({ ...f, whatsapp_body: e.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-emerald-200 bg-emerald-50/30 p-3 text-xs leading-5"
+                />
+              </div>
+
+              <div>
                 <label className="block text-xs font-semibold text-slate-700" htmlFor="followup-subject">
                   Whitelisted New-Job Follow-up Subject
                 </label>
@@ -1240,6 +1339,13 @@ export default function AdminLinkedInOutreachPage() {
         onSubmit={handleSendProposalSubmit}
         onGmailSend={(payload) =>
           handleGmailOutreachLog({
+            ...payload,
+            lead: proposalModal.lead,
+            whitelistEntry: proposalModal.whitelistEntry,
+          })
+        }
+        onWhatsAppSend={(payload) =>
+          handleWhatsAppOutreachLog({
             ...payload,
             lead: proposalModal.lead,
             whitelistEntry: proposalModal.whitelistEntry,

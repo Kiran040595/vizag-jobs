@@ -22,8 +22,10 @@ import {
 import {
   buildProposalEmailHtml,
   buildProposalMailUrls,
+  buildWhatsAppComposeUrl,
   DEFAULT_PROPOSAL_BODY,
   DEFAULT_PROPOSAL_SUBJECT,
+  DEFAULT_WHATSAPP_BODY,
   renderProposalTemplate,
 } from '../src/lib/linkedinProposalTemplate.js';
 import { processLinkedInLeadsBatch } from '../scripts/lib/pipeline-leads.mjs';
@@ -171,6 +173,31 @@ describe('linkedinProposalTemplate', () => {
     assert.match(urls.mailtoUrl, /^mailto:hr@coastal\.in\?subject=/);
     assert.match(urls.mailtoUrl, /body=Hi%20Priya/);
     assert.match(urls.gmailWebUrl, /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=hr%40coastal\.in/);
+  });
+
+  it('renders WhatsApp outreach template and builds wa.me URL cleanly', () => {
+    const waText = renderProposalTemplate(DEFAULT_WHATSAPP_BODY, {
+      author_name: '',
+      company_name: 'Vizag Tech',
+    });
+    assert.match(waText, /^Hi Vizag Tech,/);
+    assert.match(waText, /\*JobsInVizag\.in\*/);
+    assert.match(waText, /9,000\+ Instagram followers/);
+
+    const waUrl = buildWhatsAppComposeUrl({
+      phone: '98765 43210',
+      messageText: waText,
+    });
+    assert.match(waUrl, /^https:\/\/wa\.me\/919876543210\?text=Hi%20Vizag%20Tech/);
+
+    const waFormatted = buildWhatsAppComposeUrl({
+      phone: '+91 91234-56789',
+      messageText: 'Hello HR',
+    });
+    assert.equal(waFormatted, 'https://wa.me/919123456789?text=Hello%20HR');
+
+    assert.equal(buildWhatsAppComposeUrl({ phone: '12345', messageText: waText }), '');
+    assert.equal(buildWhatsAppComposeUrl({ phone: '', messageText: waText }), '');
   });
 });
 

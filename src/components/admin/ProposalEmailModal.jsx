@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildProposalMailUrls,
+  buildWhatsAppComposeUrl,
   DEFAULT_PROPOSAL_BODY,
   DEFAULT_PROPOSAL_SUBJECT,
+  DEFAULT_WHATSAPP_BODY,
   renderProposalTemplate,
 } from '../../lib/linkedinProposalTemplate';
 
@@ -22,6 +24,7 @@ export default function ProposalEmailModal({
   onClose,
   onSubmit,
   onGmailSend,
+  onWhatsAppSend,
 }) {
   const dialogRef = useRef(null);
   const [toEmail, setToEmail] = useState(initialEmail);
@@ -31,11 +34,21 @@ export default function ProposalEmailModal({
   const [whatsappNumber, setWhatsappNumber] = useState(initialWhatsapp);
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
+  const [whatsappMessage, setWhatsappMessage] = useState('');
   const [copied, setCopied] = useState(false);
 
   const { mailtoUrl, gmailWebUrl } = useMemo(
     () => buildProposalMailUrls({ toEmail, subject, bodyText: body }),
     [toEmail, subject, body],
+  );
+
+  const whatsappUrl = useMemo(
+    () =>
+      buildWhatsAppComposeUrl({
+        phone: whatsappNumber || phoneNumber,
+        messageText: whatsappMessage,
+      }),
+    [whatsappNumber, phoneNumber, whatsappMessage],
   );
 
   useEffect(() => {
@@ -48,6 +61,7 @@ export default function ProposalEmailModal({
 
     const rawSub = settings?.default_subject || DEFAULT_PROPOSAL_SUBJECT;
     const rawBody = settings?.default_body || DEFAULT_PROPOSAL_BODY;
+    const rawWa = settings?.whatsapp_body || DEFAULT_WHATSAPP_BODY;
 
     const vars = {
       company_name: initialCompany,
@@ -57,6 +71,7 @@ export default function ProposalEmailModal({
     };
     setSubject(renderProposalTemplate(rawSub, vars));
     setBody(renderProposalTemplate(rawBody, vars));
+    setWhatsappMessage(renderProposalTemplate(rawWa, vars));
   }, [
     open,
     mode,
@@ -116,6 +131,20 @@ export default function ProposalEmailModal({
       subject: subject.trim(),
       body: body.trim(),
       channel,
+    });
+  };
+
+  const handleWhatsAppClick = () => {
+    const targetPhone = whatsappNumber.trim() || phoneNumber.trim();
+    if (!targetPhone || !whatsappUrl) return;
+    onWhatsAppSend?.({
+      toPhone: targetPhone,
+      email: toEmail.trim(),
+      companyName: companyName.trim(),
+      hrName: hrName.trim(),
+      phoneNumber: phoneNumber.trim(),
+      whatsappNumber: whatsappNumber.trim(),
+      messageText: whatsappMessage.trim(),
     });
   };
 
@@ -237,13 +266,28 @@ export default function ProposalEmailModal({
             </label>
             <textarea
               id="proposal-body"
-              rows={11}
+              rows={9}
               required
               value={body}
               onChange={(e) => setBody(e.target.value)}
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm leading-6 text-slate-900 outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
             />
           </div>
+
+          {whatsappNumber.trim() || phoneNumber.trim() ? (
+            <div>
+              <label className="block text-xs font-semibold text-emerald-800" htmlFor="proposal-whatsapp-body">
+                WhatsApp Message (opens in WhatsApp for {whatsappNumber.trim() || phoneNumber.trim()})
+              </label>
+              <textarea
+                id="proposal-whatsapp-body"
+                rows={5}
+                value={whatsappMessage}
+                onChange={(e) => setWhatsappMessage(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 text-sm leading-6 text-slate-900 outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
+              />
+            </div>
+          ) : null}
 
           <p className="rounded-xl border border-cyan-100 bg-cyan-50 px-3 py-2 text-xs text-cyan-900">
             Sending saves <strong>{companyName || 'this company'}</strong> &amp; contact details to your Saved HR
@@ -261,6 +305,17 @@ export default function ProposalEmailModal({
                 className="inline-flex min-h-11 items-center justify-center rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700"
               >
                 Open Gmail App ↗
+              </a>
+            ) : null}
+            {whatsappUrl ? (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={handleWhatsAppClick}
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#25D366] px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-[#1ebe5d]"
+              >
+                Open WhatsApp ↗
               </a>
             ) : null}
             {gmailWebUrl ? (

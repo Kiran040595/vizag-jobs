@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatWhatsAppHref, isValidEmailAddress } from '../../lib/linkedinLeadExtractor';
 import {
   buildProposalMailUrls,
+  buildWhatsAppComposeUrl,
   DEFAULT_PROPOSAL_BODY,
   DEFAULT_PROPOSAL_SUBJECT,
+  DEFAULT_WHATSAPP_BODY,
   renderProposalTemplate,
 } from '../../lib/linkedinProposalTemplate';
 
@@ -22,6 +24,7 @@ export default function LinkedInLeadReviewCard({
   onSaveEdits,
   onOpenProposalModal,
   onQuickGmail,
+  onQuickWhatsApp,
   onSaveContactOnly,
   onPublishToSite,
   onIgnore,
@@ -77,25 +80,47 @@ export default function LinkedInLeadReviewCard({
 
   const hasAnyContact = Boolean(emailInput.trim() || phoneInput.trim() || whatsappInput.trim());
 
-  const { readySubject, readyBody, mailtoUrl } = useMemo(() => {
-    const validEmail = isValidEmailAddress(emailInput.trim());
-    if (!validEmail) return { readySubject: '', readyBody: '', mailtoUrl: '' };
+  const { readySubject, readyBody, mailtoUrl, whatsappMessage, whatsappUrl } = useMemo(() => {
     const vars = {
       company_name: companyInput.trim() || lead.company_name,
       job_title: titleInput.trim() || lead.job_title,
       author_name: hrNameInput.trim() || lead.author_name,
       source_url: lead.source_url,
     };
-    const sub = renderProposalTemplate(settings?.default_subject || DEFAULT_PROPOSAL_SUBJECT, vars);
-    const body = renderProposalTemplate(settings?.default_body || DEFAULT_PROPOSAL_BODY, vars);
-    const urls = buildProposalMailUrls({
-      toEmail: emailInput.trim(),
-      subject: sub,
-      bodyText: body,
-    });
-    return { readySubject: sub, readyBody: body, mailtoUrl: urls.mailtoUrl };
+
+    const validEmail = isValidEmailAddress(emailInput.trim());
+    let sub = '';
+    let body = '';
+    let mailto = '';
+    if (validEmail) {
+      sub = renderProposalTemplate(settings?.default_subject || DEFAULT_PROPOSAL_SUBJECT, vars);
+      body = renderProposalTemplate(settings?.default_body || DEFAULT_PROPOSAL_BODY, vars);
+      mailto = buildProposalMailUrls({
+        toEmail: emailInput.trim(),
+        subject: sub,
+        bodyText: body,
+      }).mailtoUrl;
+    }
+
+    const targetPhone = whatsappInput.trim() || phoneInput.trim();
+    const waText = targetPhone
+      ? renderProposalTemplate(settings?.whatsapp_body || DEFAULT_WHATSAPP_BODY, vars)
+      : '';
+    const waUrl = targetPhone
+      ? buildWhatsAppComposeUrl({ phone: targetPhone, messageText: waText })
+      : '';
+
+    return {
+      readySubject: sub,
+      readyBody: body,
+      mailtoUrl: mailto,
+      whatsappMessage: waText,
+      whatsappUrl: waUrl,
+    };
   }, [
     emailInput,
+    phoneInput,
+    whatsappInput,
     companyInput,
     titleInput,
     hrNameInput,
@@ -370,6 +395,29 @@ export default function LinkedInLeadReviewCard({
               className="inline-flex min-h-11 items-center justify-center rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700"
             >
               Send in Gmail ↗
+            </a>
+          ) : null}
+
+          {whatsappUrl ? (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() =>
+                onQuickWhatsApp?.({
+                  lead: { ...lead, ...currentEdits },
+                  toPhone: whatsappInput.trim() || phoneInput.trim(),
+                  email: emailInput.trim(),
+                  companyName: companyInput.trim(),
+                  hrName: hrNameInput.trim(),
+                  phoneNumber: phoneInput.trim(),
+                  whatsappNumber: whatsappInput.trim(),
+                  messageText: whatsappMessage,
+                })
+              }
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#25D366] px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-[#1ebe5d]"
+            >
+              Send WhatsApp ↗
             </a>
           ) : null}
 

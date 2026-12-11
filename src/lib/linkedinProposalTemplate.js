@@ -1,6 +1,8 @@
 /**
- * Proposal email template interpolation and HTML formatting for kiran@jobsinvizag.in outreach.
+ * Proposal email & WhatsApp template interpolation and formatting for kiran@jobsinvizag.in outreach.
  */
+
+import { normalizeIndianPhone } from './linkedinLeadExtractor.js';
 
 export const DEFAULT_PROPOSAL_SUBJECT =
   'Reach local Vizag candidates for {{job_title}} at {{company_name}} — JobsInVizag.in';
@@ -33,6 +35,24 @@ export const DEFAULT_PROPOSAL_BODY = [
   'Website: https://jobsinvizag.in',
   'Instagram: https://www.instagram.com/jobsinvizag.in/',
   'Email: kiran@jobsinvizag.in',
+].join('\n');
+
+export const DEFAULT_WHATSAPP_BODY = [
+  'Hi {{author_name}},',
+  '',
+  'I came across your recent hiring post on LinkedIn and wanted to introduce *JobsInVizag.in* — a dedicated local job portal connecting employers with freshers and experienced professionals in Visakhapatnam (with 9,000+ Instagram followers).',
+  '',
+  'We would love to invite your organization to publish your current and upcoming job vacancies on our website completely *FREE of charge* — no subscription fees or commitments.',
+  '',
+  '🌐 Website: https://jobsinvizag.in',
+  '📸 Instagram: https://www.instagram.com/jobsinvizag.in/',
+  '',
+  'Just share your job requirements or official apply link here, and we will take care of publishing them for Vizag candidates!',
+  '',
+  'Best Regards,',
+  'Kiran Kumar',
+  'Founder | JobsInVizag.in',
+  'kiran@jobsinvizag.in',
 ].join('\n');
 
 export const DEFAULT_FOLLOWUP_SUBJECT =
@@ -137,4 +157,18 @@ export function buildProposalMailUrls({ toEmail = '', subject = '', bodyText = '
     : '';
 
   return { mailtoUrl, gmailWebUrl };
+}
+
+/**
+ * Build a WhatsApp click-to-chat URL (`https://wa.me/<digits>?text=...`) using normalized Indian E.164 digits.
+ */
+export function buildWhatsAppComposeUrl({ phone = '', messageText = '' } = {}) {
+  const normalized = normalizeIndianPhone(phone);
+  if (!normalized) return '';
+  const digits = normalized.replace(/\D/g, '');
+  if (!digits) return '';
+  const cleanBody = String(messageText || '').replace(/\r\n/g, '\n').trim();
+  return cleanBody
+    ? `https://wa.me/${digits}?text=${encodeURIComponent(cleanBody)}`
+    : `https://wa.me/${digits}`;
 }

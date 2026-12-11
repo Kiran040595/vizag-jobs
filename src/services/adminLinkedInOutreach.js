@@ -270,6 +270,59 @@ export async function whitelistLeadDirectly(
   return whitelistRow;
 }
 
+async function logManualOutreachActivity({
+  client,
+  whitelistRow,
+  leadId = null,
+  channel = 'email',
+  toEmail = null,
+  toPhone = null,
+  subject,
+  bodyText,
+  providerRef,
+}) {
+  const nowIso = new Date().toISOString();
+  const nextSentCount = Number(whitelistRow.proposals_sent_count || 0) + 1;
+
+  const { data: updatedWhitelist } = await client
+    .from('linkedin_outreach_whitelist')
+    .update({
+      last_proposal_sent_at: nowIso,
+      proposals_sent_count: nextSentCount,
+    })
+    .eq('id', whitelistRow.id)
+    .select('*')
+    .single();
+
+  const { data: emailLog, error: logErr } = await client
+    .from('linkedin_outreach_emails')
+    .insert({
+      whitelist_id: whitelistRow.id,
+      lead_id: leadId,
+      channel,
+      to_email: toEmail,
+      to_phone: toPhone,
+      from_email: 'kiran@jobsinvizag.in',
+      subject,
+      body_text: bodyText,
+      trigger_type: 'manual',
+      send_status: 'sent',
+      resend_email_id: providerRef,
+      sent_at: nowIso,
+    })
+    .select('*')
+    .single();
+
+  if (logErr) {
+    throw new Error(logErr.message || 'Could not log manual outreach.');
+  }
+
+  return {
+    whitelistRow: updatedWhitelist || whitelistRow,
+    emailLog,
+  };
+}
+
 /**
  * Save contact details and record a manual Gmail App / Gmail Web outreach send in the DB
  * when the admin taps "Open Gmail App" or "Gmail Web" from mobile or desktop.
@@ -292,7 +345,6 @@ export async function recordManualGmailOutreach({
     throw new Error('Please enter a valid recipient email address.');
   }
 
-  const nowIso = new Date().toISOString();
   const whitelistRow =
     whitelistEntry?.id
       ? whitelistEntry
@@ -304,42 +356,65 @@ export async function recordManualGmailOutreach({
           whatsappNumber,
         });
 
-  const nextSentCount = Number(whitelistRow.proposals_sent_count || 0) + 1;
-  const { data: updatedWhitelist } = await client
-    .from('linkedin_outreach_whitelist')
-    .update({
-      last_proposal_sent_at: nowIso,
-      proposals_sent_count: nextSentCount,
-    })
-    .eq('id', whitelistRow.id)
-    .select('*')
-    .single();
+  return logManualOutreachActivity({
+    client,
+    whitelistRow,
+    leadId: lead?.id || null,
+    channel: 'email',
+    toEmail: cleanEmail,
+    toPhone: normalizeIndianPhone(whatsappNumber || phoneNumber) || null,
+    subject: String(subject || '').trim() || 'JobsInVizag.in Hiring Proposal',
+    bodyText: String(body || '').trim() || null,
+    providerRef: channel,
+  });
+}
 
-  const { data: emailLog, error: logErr } = await client
-    .from('linkedin_outreach_emails')
-    .insert({
-      whitelist_id: whitelistRow.id,
-      lead_id: lead?.id || null,
-      to_email: cleanEmail,
-      from_email: 'kiran@jobsinvizag.in',
-      subject: String(subject || '').trim() || 'JobsInVizag.in Hiring Proposal',
-      body_text: String(body || '').trim() || null,
-      trigger_type: 'manual',
-      send_status: 'sent',
-      resend_email_id: channel,
-      sent_at: nowIso,
-    })
-    .select('*')
-    .single();
-
-  if (logErr) {
-    throw new Error(logErr.message || 'Could not log Gmail outreach.');
+/**
+ * Save contact details and record a manual WhatsApp outreach send in the DB
+ * when the admin taps "Send WhatsApp" from mobile or desktop.
+ */
+export async function recordManualWhatsAppOutreach({
+  lead = null,
+  whitelistEntry = null,
+  toPhone,
+  email,
+  companyName,
+  hrName,
+  phoneNumber,
+  whatsappNumber,
+  messageText,
+}) {
+  const client = assertSupabase();
+  const normalizedPhone = normalizeIndianPhone(toPhone || whatsappNumber || phoneNumber);
+  if (!normalizedPhone) {
+    throw new Error('Please enter a valid 10-digit Indian mobile / WhatsApp number.');
   }
 
-  return {
-    whitelistRow: updatedWhitelist || whitelistRow,
-    emailLog,
-  };
+  const rawEmail = String(email || '').trim().toLowerCase();
+  const validEmail = isValidEmailAddress(rawEmail) ? rawEmail : null;
+
+  const whitelistRow =
+    whitelistEntry?.id
+      ? whitelistEntry
+      : await whitelistLeadDirectly(lead, {
+          email: validEmail || '',
+          companyName,
+          hrName,
+          phone: phoneNumber || normalizedPhone,
+          whatsappNumber: whatsappNumber || normalizedPhone,
+        });
+
+  return logManualOutreachActivity({
+    client,
+    whitelistRow,
+    leadId: lead?.id || null,
+    channel: 'whatsapp',
+    toEmail: validEmail || whitelistRow.email || null,
+    toPhone: normalizedPhone,
+    subject: 'WhatsApp Outreach — JobsInVizag.in',
+    bodyText: String(messageText || '').trim() || null,
+    providerRef: 'whatsapp_app',
+  });
 }
 
 export async function ignoreOrBlockLead(lead, { block = false, email = '', companyName = '' } = {}) {
