@@ -142,8 +142,22 @@ describe('linkedinProposalTemplate', () => {
       job_title: 'QA Engineer',
     });
     assert.match(body, /Hi Priya <HR>,/);
-    assert.match(body, /9,000\+ Instagram followers/);
+    assert.match(body, /9,000\+ followers on Instagram/);
+    assert.match(body, /Why JobsInVizag\.in\?/);
     assert.match(body, /kiran@jobsinvizag\.in/);
+
+    // When HR name is missing, fall back to company name, then Hiring Team
+    const companyFallback = renderProposalTemplate(DEFAULT_PROPOSAL_BODY, {
+      author_name: '',
+      company_name: 'Rephase',
+    });
+    assert.match(companyFallback, /^Hi Rephase,/);
+
+    const genericFallback = renderProposalTemplate(DEFAULT_PROPOSAL_BODY, {
+      author_name: null,
+      company_name: 'Unknown',
+    });
+    assert.match(genericFallback, /^Hi Hiring Team,/);
 
     const html = buildProposalEmailHtml({ subject, bodyText: body });
     assert.match(html, /Priya &lt;HR&gt;/);

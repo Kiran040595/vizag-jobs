@@ -4,21 +4,24 @@ export const DEFAULT_PROPOSAL_SUBJECT =
 export const DEFAULT_PROPOSAL_BODY = [
   'Hi {{author_name}},',
   '',
-  'I came across your recent hiring post on LinkedIn and wanted to introduce JobsInVizag.in, a local job portal dedicated to connecting employers with job seekers in Visakhapatnam.',
+  'I came across your recent hiring post on LinkedIn and wanted to introduce JobsInVizag.in, a dedicated local job portal connecting employers with freshers and experienced professionals in Visakhapatnam.',
   '',
-  'We are building a growing recruitment community with:',
-  '- 9,000+ Instagram followers',
-  '- A dedicated job portal for Visakhapatnam',
-  '- An active community of freshers and experienced professionals',
-  '- Direct connections between employers and job seekers',
+  'We are building a growing community of job seekers, with 9,000+ followers on Instagram.',
   '',
-  'We would be happy to publish your current and upcoming job vacancies on our website completely FREE of charge.',
-  'You can share your job requirements along with your official application link or recruitment contact details, and we will take care of publishing them.',
-  'There are no charges or commitments for standard website job postings.',
+  'We would like to invite your organization to publish your current and upcoming job vacancies on our website completely FREE of charge.',
   '',
-  'We would love to support your hiring requirements and establish a long-term association with your organization.',
+  '🌐 Visit our website: https://jobsinvizag.in',
   '',
-  'Looking forward to hearing from you.',
+  'Why JobsInVizag.in?',
+  '- Completely free website job postings',
+  '- Reach local job seekers in Visakhapatnam',
+  '- Direct applications from interested candidates',
+  '- No subscription fees or commitments',
+  '- Post multiple job vacancies',
+  '',
+  'Please visit our website and start posting your hiring requirements for free.',
+  '',
+  'We would be happy to support your recruitment needs and build a long-term association with your organization.',
   '',
   'Best Regards,',
   'Kiran Kumar',
@@ -64,9 +67,16 @@ export function renderProposalTemplate(
   } = {},
 ): string {
   const rawCo = String(vars.company_name || '').trim();
-  const companyName = rawCo && rawCo.toLowerCase() !== 'unknown' ? rawCo : 'your team';
+  const hasRealCompany = Boolean(rawCo && rawCo.toLowerCase() !== 'unknown');
+  const companyName = hasRealCompany ? rawCo : 'your team';
   const jobTitle = String(vars.job_title || '').trim() || 'your open position';
-  const authorName = String(vars.author_name || '').trim() || 'Hiring Team';
+  const rawAuthor = String(vars.author_name || '').trim();
+  const authorName =
+    rawAuthor && rawAuthor.toLowerCase() !== 'unknown'
+      ? rawAuthor
+      : hasRealCompany
+        ? rawCo
+        : 'Hiring Team';
   const postUrl = String(vars.post_url || vars.source_url || '').trim();
 
   return String(template || '')
