@@ -1,6 +1,11 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient.js';
 import { getJobDetailPath } from '../lib/jobRoutes.js';
 import { notifyReplyByEmailSafe } from '../lib/replyNotification.js';
+import {
+  clearTimedStorageCacheByPrefix,
+  readTimedStorageCache,
+  writeTimedStorageCache,
+} from '../lib/timedStorageCache.js';
 
 const QUESTION_COLUMNS = `
   id,
@@ -397,10 +402,60 @@ export const voteQuestionHelpful = async (questionId) => {
   }
 };
 
-export const fetchRecentCommunityQuestions = async ({ limit = 6, category = null } = {}) => {
-  let dbQuestions = [];
+const RECENT_COMMUNITY_QA_TTL_MS = 10 * 60 * 1000;
+const RECENT_COMMUNITY_QA_STORAGE_PREFIX = 'vizagJobs_community_qa_v1:';
+const recentCommunityQaCache = new Map();
+const inFlightCommunityQaPromises = new Map();
 
-  if (isSupabaseConfigured && supabase) {
+export const fetchRecentCommunityQuestions = async ({ limit = 6, category = null, forceRefresh = false } = {}) => {
+  const normalizedCategory = category && category !== 'all' ? String(category) : 'all';
+  const cacheKey = `${Number(limit) || 6}:${normalizedCategory}`;
+  const storageKey = `${RECENT_COMMUNITY_QA_STORAGE_PREFIX}${cacheKey}`;
+
+  if (!forceRefresh) {
+    const cached = recentCommunityQaCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < RECENT_COMMUNITY_QA_TTL_MS) {
+      return cached.data;
+    }
+
+    const stored = readTimedStorageCache(storageKey, RECENT_COMMUNITY_QA_TTL_MS);
+    if (stored && Array.isArray(stored.data)) {
+      recentCommunityQaCache.set(cacheKey, { data: stored.data, timestamp: stored.timestamp });
+      return stored.data;
+    }
+
+    if (inFlightCommunityQaPromises.has(cacheKey)) {
+      return inFlightCommunityQaPromises.get(cacheKey);
+    }
+  }
+
+  const buildResult = (dbQuestions) => {
+    let filteredDb = dbQuestions;
+    if (normalizedCategory !== 'all') {
+      filteredDb = dbQuestions.filter((q) => q.category === normalizedCategory);
+    }
+
+    const curatedFiltered = normalizedCategory !== 'all'
+      ? CURATED_COMMUNITY_FAQS.filter((f) => f.category === normalizedCategory)
+      : CURATED_COMMUNITY_FAQS;
+
+    const combined = [...filteredDb];
+    for (const item of curatedFiltered) {
+      if (!combined.some((q) => q.id === item.id || q.body === item.body)) {
+        combined.push(item);
+      }
+      if (combined.length >= limit) break;
+    }
+
+    return combined.slice(0, limit);
+  };
+
+  if (!isSupabaseConfigured || !supabase) {
+    return buildResult([]);
+  }
+
+  const fetchPromise = (async () => {
+    let dbQuestions = [];
     try {
       const { data, error } = await supabase
         .from('job_questions')
@@ -424,27 +479,19 @@ export const fetchRecentCommunityQuestions = async ({ limit = 6, category = null
       }
     } catch {
       // ignore
+    } finally {
+      inFlightCommunityQaPromises.delete(cacheKey);
     }
-  }
 
-  let filteredDb = dbQuestions;
-  if (category && category !== 'all') {
-    filteredDb = dbQuestions.filter((q) => q.category === category);
-  }
+    const result = buildResult(dbQuestions);
+    const now = Date.now();
+    recentCommunityQaCache.set(cacheKey, { data: result, timestamp: now });
+    writeTimedStorageCache(storageKey, result, { now: () => now });
+    return result;
+  })();
 
-  const curatedFiltered = (category && category !== 'all')
-    ? CURATED_COMMUNITY_FAQS.filter((f) => f.category === category)
-    : CURATED_COMMUNITY_FAQS;
-
-  const combined = [...filteredDb];
-  for (const item of curatedFiltered) {
-    if (!combined.some((q) => q.id === item.id || q.body === item.body)) {
-      combined.push(item);
-    }
-    if (combined.length >= limit) break;
-  }
-
-  return combined.slice(0, limit);
+  inFlightCommunityQaPromises.set(cacheKey, fetchPromise);
+  return fetchPromise;
 };
 
 export const fetchAllCommunityQuestions = async ({
@@ -564,6 +611,9 @@ export const invalidatePublishedJobQuestionsCache = (jobId = null) => {
     publishedQuestionsCache.clear();
     inFlightQuestionPromises.clear();
   }
+  recentCommunityQaCache.clear();
+  inFlightCommunityQaPromises.clear();
+  clearTimedStorageCacheByPrefix(RECENT_COMMUNITY_QA_STORAGE_PREFIX);
 };
 
 export const fetchPublishedJobQuestions = async (jobId, options = {}) => {

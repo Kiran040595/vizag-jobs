@@ -41,6 +41,8 @@ import { supabase } from '../lib/supabaseClient';
 import { isWebNotificationSupported } from '../lib/webPush';
 
 const sharedReplyChannels = new Map();
+const BELL_POLL_INTERVAL_MS = 5 * 60 * 1000;
+const BELL_VISIBILITY_COOLDOWN_MS = 2 * 60 * 1000;
 
 export default function QuestionNotificationBell(props) {
   const admin = useAdminAuth();
@@ -74,6 +76,7 @@ function NotificationBellInbox({ className = '', onOpenChange }) {
   const closeRef = useRef(null);
   const requestVersion = useRef(0);
   const mutationPending = useRef(false);
+  const lastFetchedAtRef = useRef(0);
   const popupId = useId();
   const [loadError, setLoadError] = useState('');
   const [position, setPosition] = useState({ top: 80, left: 12 });
@@ -97,6 +100,7 @@ function NotificationBellInbox({ className = '', onOpenChange }) {
     }
 
     if (mutationPending.current) return;
+    lastFetchedAtRef.current = Date.now();
     const version = ++requestVersion.current;
     setIsLoading(true);
     setLoadError('');
@@ -139,16 +143,23 @@ function NotificationBellInbox({ className = '', onOpenChange }) {
     if (authLoading) return undefined;
     loadNotifications();
 
+    const refreshIfStale = () => {
+      if (Date.now() - lastFetchedAtRef.current < BELL_VISIBILITY_COOLDOWN_MS) {
+        return;
+      }
+      loadNotificationsRef.current?.();
+    };
+
     const intervalId = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) {
         return;
       }
-      loadNotificationsRef.current?.();
-    }, 60_000);
+      refreshIfStale();
+    }, BELL_POLL_INTERVAL_MS);
 
     const handleVisibilityChange = () => {
       if (typeof document !== 'undefined' && !document.hidden) {
-        loadNotificationsRef.current?.();
+        refreshIfStale();
       }
     };
     if (typeof document !== 'undefined') {

@@ -3,6 +3,10 @@ import { useLocation } from 'react-router-dom';
 import { useStudentAuth } from '../hooks/useStudentAuth';
 import { supabase, supabasePublic } from '../lib/supabaseClient';
 import {
+  markPushSubscriptionSynced,
+  shouldSyncPushSubscription,
+} from '../lib/pushSyncThrottle';
+import {
   getVapidPublicKey,
   isPushSupported,
   isWebNotificationSupported,
@@ -30,7 +34,7 @@ const waitForServiceWorker = async () => {
   }
 };
 
-async function syncPushSubscription(userId) {
+async function syncPushSubscription(userId, { force = false } = {}) {
   if (!isPushSupported()) {
     return { ok: false, skipped: true };
   }
@@ -47,14 +51,25 @@ async function syncPushSubscription(userId) {
     }
 
     let subscription = await registration.pushManager.getSubscription();
+    let createdNew = false;
     if (!subscription) {
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(getVapidPublicKey()),
       });
+      createdNew = Boolean(subscription);
     }
 
-    return await saveWebPushSubscription(subscription, userId);
+    const endpoint = subscription?.endpoint || '';
+    if (!force && !createdNew && endpoint && !shouldSyncPushSubscription(endpoint, userId)) {
+      return { ok: true, skipped: true, reason: 'recently_synced' };
+    }
+
+    const result = await saveWebPushSubscription(subscription, userId);
+    if (result?.ok && endpoint) {
+      markPushSubscriptionSynced(endpoint, userId);
+    }
+    return result;
   } catch (err) {
     console.warn('[Push] Subscription failed or permission denied:', err);
     return { ok: false, skipped: true, reason: err?.message || 'subscribe_failed' };
@@ -115,45 +130,48 @@ export default function JobAlertNotifications() {
       return undefined;
     }
 
-    void syncPushSubscription(userId);
-
-    const client = supabasePublic || supabase;
-    if (!client) {
-      return undefined;
-    }
-
-    const channelName = `job-alerts-live-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    let cancelled = false;
     let channel = null;
+    const client = supabasePublic || supabase;
 
-    try {
-      channel = client
-        .channel(channelName)
-        .on(
-          'postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'job_alerts' },
-          (payload) => {
-            const row = payload?.new;
-            if (!row) return;
-            showJobAlertBrowserNotification({
-              title: row.title,
-              body: row.preview,
-              linkPath: row.link_path,
-              tag: `job-alert-${row.job_id}`,
-              jobId: row.job_id,
-            });
-          },
-        )
-        .subscribe((status) => {
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            console.warn(`Realtime subscription status for ${channelName}:`, status);
-          }
-        });
-    } catch (err) {
-      console.warn('Failed to subscribe to job alerts channel:', err);
-    }
+    void syncPushSubscription(userId).then((syncResult) => {
+      // Only open a Realtime fallback channel if Web Push SW delivery is unavailable.
+      if (cancelled || syncResult?.ok || !client) {
+        return;
+      }
+
+      const channelName = `job-alerts-live-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      try {
+        channel = client
+          .channel(channelName)
+          .on(
+            'postgres_changes',
+            { event: 'INSERT', schema: 'public', table: 'job_alerts' },
+            (payload) => {
+              const row = payload?.new;
+              if (!row) return;
+              showJobAlertBrowserNotification({
+                title: row.title,
+                body: row.preview,
+                linkPath: row.link_path,
+                tag: `job-alert-${row.job_id}`,
+                jobId: row.job_id,
+              });
+            },
+          )
+          .subscribe((status) => {
+            if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+              console.warn(`Realtime subscription status for ${channelName}:`, status);
+            }
+          });
+      } catch (err) {
+        console.warn('Failed to subscribe to job alerts channel:', err);
+      }
+    });
 
     return () => {
-      if (channel) {
+      cancelled = true;
+      if (channel && client) {
         try {
           void client.removeChannel(channel);
         } catch {
@@ -172,7 +190,7 @@ export default function JobAlertNotifications() {
       if (result === 'granted') {
         writePushPromptDismissed();
         setShowPrompt(false);
-        await syncPushSubscription(userId);
+        await syncPushSubscription(userId, { force: true });
       }
     } catch (error) {
       console.warn('Notification permission request failed:', error);

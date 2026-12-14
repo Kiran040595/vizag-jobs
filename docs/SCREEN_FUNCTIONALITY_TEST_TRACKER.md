@@ -1,5 +1,23 @@
 # Screen, functionality and mobile UI tracker
 
+## QA-2026-12-14-Supabase-Log-Ingestion-Reduction
+
+- Scope: Reduce Supabase Log Ingestion (API Gateway, Postgres, Realtime, and RPC call volume) on public & signed-in sessions (`src/lib/timedStorageCache.js`, `src/lib/pushSyncThrottle.js`, `src/components/JobAlertNotifications.jsx`, `src/components/QuestionNotificationBell.jsx`, `src/services/blogs.js`, `src/components/BlogTeaserSection.jsx`, `src/pages/BlogListPage.jsx`, `src/services/jobQuestions.js`, `src/services/jobs.js`, `tests/supabase-log-ingestion-reduction.test.mjs`).
+- Root cause identified:
+  - `JobAlertNotifications.jsx` invoked `register_web_push_subscription` RPC on every reload/auth change even when already synced, and also opened a live Supabase Realtime `job_alerts` WebSocket channel even for users already covered by Web Push (`/push-handler.js`).
+  - `QuestionNotificationBell.jsx` polled `loadNotificationInbox` every 60 seconds and on every `visibilitychange` without a cooldown despite already holding Realtime subscriptions.
+  - HomePage teaser sections (`BlogTeaserSection.jsx`, `CommunityQaSection.jsx`, and `fetchPublicJobStats`) bypassed cross-tab `localStorage` caching and/or fetched full markdown `body` columns unnecessarily on every visit.
+- Changes delivered:
+  - Added `src/lib/timedStorageCache.js` (`readTimedStorageCache`, `writeTimedStorageCache`, `clearTimedStorageCacheByPrefix`) and `src/lib/pushSyncThrottle.js` (`PUSH_SYNC_TTL_MS = 24h`).
+  - Updated `JobAlertNotifications.jsx` to skip duplicate `register_web_push_subscription` RPCs within 24h for unchanged `endpoint + userId`, and only subscribe to the Realtime `job_alerts` channel as a fallback when Web Push subscription is unavailable.
+  - Updated `QuestionNotificationBell.jsx` to enforce a 2-minute visibility/interval cooldown (`BELL_VISIBILITY_COOLDOWN_MS`) and raise background polling from `60s` to `5m` (`BELL_POLL_INTERVAL_MS`).
+  - Updated `blogs.js`, `BlogTeaserSection.jsx`, and `BlogListPage.jsx` to pass `includeBody: false` for teaser/index views and cache blog reads in `localStorage` (15m TTL) with in-flight deduplication.
+  - Added 10-minute `localStorage` + memory caching & in-flight deduplication to `fetchRecentCommunityQuestions` (`jobQuestions.js`) and extended `fetchPublicJobStats` (`jobs.js`) to 10-minute cross-tab `localStorage` caching.
+- Verification:
+  - `node --test tests/supabase-log-ingestion-reduction.test.mjs tests/query-throttling-and-caching.test.mjs tests/server-side-pagination-and-stats.test.mjs tests/job-publish-notify.test.mjs tests/navbar-mobile-notifications.test.mjs tests/notification-inbox.test.mjs tests/admin-bell-notifications.test.mjs`: 22/22 test assertions PASSED (0 failed, 0 skipped).
+  - `npx eslint src/lib/timedStorageCache.js src/lib/pushSyncThrottle.js src/components/JobAlertNotifications.jsx src/components/QuestionNotificationBell.jsx src/services/blogs.js src/components/BlogTeaserSection.jsx src/pages/BlogListPage.jsx src/services/jobQuestions.js src/services/jobs.js tests/supabase-log-ingestion-reduction.test.mjs`: 0 errors, 0 warnings.
+  - `npm run build`: compiled cleanly in 13.36s (807 sitemap URLs, PWA SW generated).
+
 ## QA-2026-12-11-Company-LinkedIn-Follow-Links
 
 - Scope: Public student follow links across global footer (`src/components/Footer.jsx`), Home CTA (`src/components/CTASection.jsx`), Pre-apply channel modal (`src/components/JoinChannelBeforeApplyModal.jsx`), Student portal header (`src/components/student/StudentShell.jsx`), `/about` (`src/pages/AboutPage.jsx`), `/contact` (`src/pages/ContactPage.jsx`), `src/lib/siteLegal.js`, `src/components/LinkedInIcon.jsx`.

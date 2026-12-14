@@ -22,7 +22,7 @@ export default function BlogListPage() {
 
     const load = async () => {
       try {
-        const data = await fetchPublishedPosts({}, false);
+        const data = await fetchPublishedPosts({ includeBody: false }, false);
         if (ignore) return;
         setPosts(data);
         setLoadError('');

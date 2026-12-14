@@ -38,7 +38,7 @@ export default function BlogTeaserSection() {
 
     const load = async () => {
       try {
-        const data = await fetchPublishedPosts({ limit: 3 }, false);
+        const data = await fetchPublishedPosts({ limit: 3, includeBody: false }, false);
         if (ignore) return;
         setPosts(data);
       } catch {

@@ -7,6 +7,10 @@ import { sanitizeJobSeoRecord } from '../lib/jobDisplayLabels.js';
 import { resolveJobExperienceForDisplay } from '../lib/jobRecordInference.js';
 import { cleanJobRoleLabel } from '../lib/jobRoleLabel.js';
 import { writeCachedInstagramJobs } from '../lib/publicJobsSessionCache.js';
+import {
+  readTimedStorageCache,
+  writeTimedStorageCache,
+} from '../lib/timedStorageCache.js';
 
 export { JOB_LIST_SESSION_CACHE_TTL_MS } from '../lib/publicJobsSessionCache.js';
 
@@ -452,7 +456,7 @@ export const searchJobs = async (searchTerm, limit, forceRefresh = false) =>
   fetchJobs(limit ? { search: searchTerm, limit } : { search: searchTerm }, forceRefresh);
 
 const PUBLIC_STATS_CACHE_KEY = 'vizagJobs_public_stats_v1';
-const PUBLIC_STATS_TTL_MS = 5 * 60 * 1000;
+const PUBLIC_STATS_TTL_MS = 10 * 60 * 1000;
 const PAGINATED_JOBS_TTL_MS = 3 * 60 * 1000;
 
 let statsMemoryCache = { data: null, timestamp: 0 };
@@ -464,15 +468,19 @@ export const readCachedPublicJobStats = () => {
   if (statsMemoryCache.data && Date.now() - statsMemoryCache.timestamp < PUBLIC_STATS_TTL_MS) {
     return statsMemoryCache.data;
   }
+  const storedLocal = readTimedStorageCache(PUBLIC_STATS_CACHE_KEY, PUBLIC_STATS_TTL_MS);
+  if (storedLocal?.data) {
+    statsMemoryCache = { data: storedLocal.data, timestamp: storedLocal.timestamp };
+    return storedLocal.data;
+  }
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
-      const raw = window.sessionStorage.getItem(PUBLIC_STATS_CACHE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.data && Date.now() - Number(parsed.timestamp) < PUBLIC_STATS_TTL_MS) {
-          statsMemoryCache = { data: parsed.data, timestamp: Number(parsed.timestamp) };
-          return parsed.data;
-        }
+      const storedSession = readTimedStorageCache(PUBLIC_STATS_CACHE_KEY, PUBLIC_STATS_TTL_MS, {
+        storage: window.sessionStorage,
+      });
+      if (storedSession?.data) {
+        statsMemoryCache = { data: storedSession.data, timestamp: storedSession.timestamp };
+        return storedSession.data;
       }
     }
   } catch {
@@ -520,12 +528,13 @@ export const fetchPublicJobStats = async (options = {}) => {
 
       const now = Date.now();
       statsMemoryCache = { data: normalized, timestamp: now };
+      writeTimedStorageCache(PUBLIC_STATS_CACHE_KEY, normalized, { now: () => now });
       try {
         if (typeof window !== 'undefined' && window.sessionStorage) {
-          window.sessionStorage.setItem(
-            PUBLIC_STATS_CACHE_KEY,
-            JSON.stringify({ data: normalized, timestamp: now }),
-          );
+          writeTimedStorageCache(PUBLIC_STATS_CACHE_KEY, normalized, {
+            storage: window.sessionStorage,
+            now: () => now,
+          });
         }
       } catch {
         // ignore storage quota errors
