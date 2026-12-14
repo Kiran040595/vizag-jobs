@@ -33,9 +33,9 @@ assert.match(jobApplicationsSrc, /export const invalidateAppliedJobsCount/);
 assert.match(appliedJobsHookSrc, /fetchMyApplicationsCount\(userId\)/);
 assert.match(appliedJobsHookSrc, /subscribeAppliedJobsCount/);
 
-// 4. Verify QuestionNotificationBell uses shared reply channels and pauses on document.hidden
+// 4. Verify QuestionNotificationBell avoids Realtime postgres_changes WAL polling and pauses on document.hidden
 const bellSrc = readFileSync(path.join(repoRoot, 'src/components/QuestionNotificationBell.jsx'), 'utf8');
-assert.match(bellSrc, /const sharedReplyChannels = new Map\(\)/);
+assert.doesNotMatch(bellSrc, /postgres_changes/);
 assert.match(bellSrc, /document\.hidden/);
 assert.match(bellSrc, /visibilitychange/);
 

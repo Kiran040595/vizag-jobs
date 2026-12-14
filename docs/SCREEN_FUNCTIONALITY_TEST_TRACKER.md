@@ -1,5 +1,20 @@
 # Screen, functionality and mobile UI tracker
 
+## QA-2026-12-14-Remove-Realtime-And-Prune-Reply-Notifications
+
+- Scope: Eliminate 6.53M+ `realtime.list_changes` WAL polling calls and prune stale `reply_notifications` rows (`src/components/QuestionNotificationBell.jsx`, `src/components/JobAlertNotifications.jsx`, `supabase/migrations/20261214210500_prune_stale_notifications_and_disable_realtime.sql`, `scripts/prune-stale-jobs.mjs`, `tests/query-throttling-and-caching.test.mjs`, `tests/supabase-log-ingestion-reduction.test.mjs`).
+- Live telemetry findings (`supabase inspect db` on `fbyyfyhdglcpkhxskffj`):
+  - `realtime.list_changes(...)` accounted for `6,532,456` calls (`45.0%` of total Postgres execution time).
+  - `public.reply_notifications` had grown to `65,924` rows (`29 MB`) with `269,376` inbox queries (`WHERE user_id = $1 AND is_dismissed = $2`).
+- Changes delivered:
+  - Removed all `postgres_changes` Realtime `.channel(...)` subscriptions from `QuestionNotificationBell.jsx` (bell still refreshes on mount, bell click, 2m-cooled visibility resume, and 5m visible interval) and `JobAlertNotifications.jsx` (relying cleanly on Web Push SW `/push-handler.js`).
+  - Added and applied `supabase/migrations/20261214210500_prune_stale_notifications_and_disable_realtime.sql`: dropped `public.reply_notifications` and `public.job_alerts` from `supabase_realtime`, reset `replica identity default`, added partial index `reply_notifications_user_active_idx`, created `public.purge_stale_notifications(30)`, and purged `30,026` stale rows (`65,924` -> `35,898` rows).
+  - Updated `scripts/prune-stale-jobs.mjs` so weekly `job-retention-weekly.yml` runs also invoke `purge_stale_notifications`.
+- Verification:
+  - Applied migration via `supabase db query --linked` (`purge_stale_notifications: 30026`), repaired remote migration history (`20261214210500 => applied`), verified `pg_publication_tables` (`0` tables in `supabase_realtime`) and `reply_notifications_user_active_idx` present; `supabase db advisors --linked` reported zero warnings on `purge_stale_notifications`.
+  - `node --test tests/supabase-log-ingestion-reduction.test.mjs tests/query-throttling-and-caching.test.mjs tests/navbar-mobile-notifications.test.mjs tests/notification-inbox.test.mjs tests/admin-bell-notifications.test.mjs tests/job-publish-notify.test.mjs`: `21/21` assertions PASSED.
+  - `npx eslint` (all touched JS/JSX/MJS files) and `npm run build` (`4.50s`, `807` sitemap URLs): 0 errors, 0 warnings.
+
 ## QA-2026-12-14-Supabase-Log-Ingestion-Reduction
 
 - Scope: Reduce Supabase Log Ingestion (API Gateway, Postgres, Realtime, and RPC call volume) on public & signed-in sessions (`src/lib/timedStorageCache.js`, `src/lib/pushSyncThrottle.js`, `src/components/JobAlertNotifications.jsx`, `src/components/QuestionNotificationBell.jsx`, `src/services/blogs.js`, `src/components/BlogTeaserSection.jsx`, `src/pages/BlogListPage.jsx`, `src/services/jobQuestions.js`, `src/services/jobs.js`, `tests/supabase-log-ingestion-reduction.test.mjs`).

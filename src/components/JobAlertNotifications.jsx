@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useStudentAuth } from '../hooks/useStudentAuth';
-import { supabase, supabasePublic } from '../lib/supabaseClient';
 import {
   markPushSubscriptionSynced,
   shouldSyncPushSubscription,
@@ -11,7 +10,6 @@ import {
   isPushSupported,
   isWebNotificationSupported,
   readPushPromptDismissed,
-  showJobAlertBrowserNotification,
   urlBase64ToUint8Array,
   writePushPromptDismissed,
 } from '../lib/webPush';
@@ -130,55 +128,8 @@ export default function JobAlertNotifications() {
       return undefined;
     }
 
-    let cancelled = false;
-    let channel = null;
-    const client = supabasePublic || supabase;
-
-    void syncPushSubscription(userId).then((syncResult) => {
-      // Only open a Realtime fallback channel if Web Push SW delivery is unavailable.
-      if (cancelled || syncResult?.ok || !client) {
-        return;
-      }
-
-      const channelName = `job-alerts-live-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      try {
-        channel = client
-          .channel(channelName)
-          .on(
-            'postgres_changes',
-            { event: 'INSERT', schema: 'public', table: 'job_alerts' },
-            (payload) => {
-              const row = payload?.new;
-              if (!row) return;
-              showJobAlertBrowserNotification({
-                title: row.title,
-                body: row.preview,
-                linkPath: row.link_path,
-                tag: `job-alert-${row.job_id}`,
-                jobId: row.job_id,
-              });
-            },
-          )
-          .subscribe((status) => {
-            if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-              console.warn(`Realtime subscription status for ${channelName}:`, status);
-            }
-          });
-      } catch (err) {
-        console.warn('Failed to subscribe to job alerts channel:', err);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      if (channel && client) {
-        try {
-          void client.removeChannel(channel);
-        } catch {
-          // ignore
-        }
-      }
-    };
+    void syncPushSubscription(userId);
+    return undefined;
   }, [permission, userId]);
 
   const enableNotifications = useCallback(async () => {

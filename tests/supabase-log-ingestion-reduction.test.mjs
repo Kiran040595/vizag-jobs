@@ -80,16 +80,28 @@ const createMockStorage = () => {
   );
 }
 
-// 3. Verify high-traffic client modules wire the throttling & caching guards
+// 3. Verify high-traffic client modules wire the throttling, caching, and zero-Realtime guards
 const alertsSrc = readFileSync(path.join(repoRoot, 'src/components/JobAlertNotifications.jsx'), 'utf8');
 assert.match(alertsSrc, /shouldSyncPushSubscription/);
 assert.match(alertsSrc, /markPushSubscriptionSynced/);
-assert.match(alertsSrc, /if \(cancelled \|\| syncResult\?\.ok \|\| !client\)/);
+assert.doesNotMatch(alertsSrc, /postgres_changes/);
+assert.doesNotMatch(alertsSrc, /\.channel\(/);
 
 const bellSrc = readFileSync(path.join(repoRoot, 'src/components/QuestionNotificationBell.jsx'), 'utf8');
 assert.match(bellSrc, /BELL_POLL_INTERVAL_MS = 5 \* 60 \* 1000/);
 assert.match(bellSrc, /BELL_VISIBILITY_COOLDOWN_MS = 2 \* 60 \* 1000/);
 assert.match(bellSrc, /refreshIfStale/);
+assert.doesNotMatch(bellSrc, /postgres_changes/);
+assert.doesNotMatch(bellSrc, /\.channel\(/);
+
+const migrationSql = readFileSync(
+  path.join(repoRoot, 'supabase/migrations/20261214210500_prune_stale_notifications_and_disable_realtime.sql'),
+  'utf8',
+);
+assert.match(migrationSql, /drop table public\.reply_notifications/);
+assert.match(migrationSql, /drop table public\.job_alerts/);
+assert.match(migrationSql, /purge_stale_notifications/);
+assert.match(migrationSql, /reply_notifications_user_active_idx/);
 
 const teaserSrc = readFileSync(path.join(repoRoot, 'src/components/BlogTeaserSection.jsx'), 'utf8');
 const blogListSrc = readFileSync(path.join(repoRoot, 'src/pages/BlogListPage.jsx'), 'utf8');

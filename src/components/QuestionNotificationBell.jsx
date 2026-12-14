@@ -37,10 +37,8 @@ import {
   dismissHireAlert,
   dismissAllHireAlerts,
 } from '../services/adminPlacements';
-import { supabase } from '../lib/supabaseClient';
 import { isWebNotificationSupported } from '../lib/webPush';
 
-const sharedReplyChannels = new Map();
 const BELL_POLL_INTERVAL_MS = 5 * 60 * 1000;
 const BELL_VISIBILITY_COOLDOWN_MS = 2 * 60 * 1000;
 
@@ -174,121 +172,6 @@ function NotificationBellInbox({ className = '', onOpenChange }) {
       requestVersion.current += 1;
     };
   }, [authLoading, loadNotifications]);
-
-  useEffect(() => {
-    if (authLoading || !inboxUserId || !supabase) return undefined;
-
-    let entry = sharedReplyChannels.get(inboxUserId);
-    if (!entry) {
-      const channelName = `reply-inbox-${inboxUserId}`;
-      let channel = null;
-      try {
-        channel = supabase
-          .channel(channelName)
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'reply_notifications',
-              filter: `user_id=eq.${inboxUserId}`,
-            },
-            () => {
-              const currentEntry = sharedReplyChannels.get(inboxUserId);
-              currentEntry?.listeners.forEach((listener) => listener());
-            },
-          )
-          .subscribe((status) => {
-            if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-              console.warn(`Realtime subscription status for ${channelName}:`, status);
-            }
-          });
-      } catch (error) {
-        console.warn('Realtime subscription failed for reply notifications:', error);
-      }
-      entry = { channel, refCount: 0, listeners: new Set() };
-      sharedReplyChannels.set(inboxUserId, entry);
-    }
-
-    entry.refCount += 1;
-    const onNotificationChange = () => {
-      loadNotificationsRef.current?.();
-    };
-    entry.listeners.add(onNotificationChange);
-
-    return () => {
-      const currentEntry = sharedReplyChannels.get(inboxUserId);
-      if (currentEntry) {
-        currentEntry.listeners.delete(onNotificationChange);
-        currentEntry.refCount -= 1;
-        if (currentEntry.refCount <= 0) {
-          sharedReplyChannels.delete(inboxUserId);
-          if (currentEntry.channel && supabase) {
-            try {
-              void supabase.removeChannel(currentEntry.channel);
-            } catch {
-              // ignore cleanup errors
-            }
-          }
-        }
-      }
-    };
-  }, [authLoading, inboxUserId]);
-
-  useEffect(() => {
-    if (authLoading || !isAdmin || !supabase) return undefined;
-
-    const channelName = `admin-hires-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    let channel = null;
-
-    try {
-      channel = supabase
-        .channel(channelName)
-        .on(
-          'postgres_changes',
-          {
-            event: 'UPDATE',
-            schema: 'public',
-            table: 'job_applications',
-          },
-          (payload) => {
-            if (payload.new?.status === 'hired' || payload.new?.status === 'joined') {
-              loadNotificationsRef.current?.();
-            }
-          },
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: 'UPDATE',
-            schema: 'public',
-            table: 'job_suitable_profiles',
-          },
-          (payload) => {
-            if (payload.new?.status === 'hired' || payload.new?.status === 'joined') {
-              loadNotificationsRef.current?.();
-            }
-          },
-        )
-        .subscribe((status) => {
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            console.warn(`Realtime subscription status for ${channelName}:`, status);
-          }
-        });
-    } catch (error) {
-      console.warn('Realtime subscription failed for admin hire notifications:', error);
-    }
-
-    return () => {
-      if (channel && supabase) {
-        try {
-          void supabase.removeChannel(channel);
-        } catch {
-          // ignore cleanup errors
-        }
-      }
-    };
-  }, [authLoading, isAdmin]);
 
   useEffect(() => {
     if (!isOpen) return undefined;

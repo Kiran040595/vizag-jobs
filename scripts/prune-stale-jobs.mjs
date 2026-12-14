@@ -67,11 +67,22 @@ const run = async () => {
     throw new Error(`purge_archived_jobs failed: ${purgeError.message}`);
   }
 
+  const { data: purgedNotifications, error: notifPurgeError } = await supabase.rpc(
+    'purge_stale_notifications',
+    {
+      retention_days: 30,
+    },
+  );
+  if (notifPurgeError) {
+    throw new Error(`purge_stale_notifications failed: ${notifPurgeError.message}`);
+  }
+
   console.log(
     JSON.stringify({
       event: 'job_retention_done',
       archived: archivedCount ?? 0,
       purged: purgedCount ?? 0,
+      purged_notifications: purgedNotifications ?? 0,
     }),
   );
 };
