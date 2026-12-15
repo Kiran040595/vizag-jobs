@@ -8,6 +8,7 @@ import { resolveJobExperienceForDisplay } from '../lib/jobRecordInference.js';
 import { cleanJobRoleLabel } from '../lib/jobRoleLabel.js';
 import { writeCachedInstagramJobs } from '../lib/publicJobsSessionCache.js';
 import {
+  clearTimedStorageCacheByPrefix,
   readTimedStorageCache,
   writeTimedStorageCache,
 } from '../lib/timedStorageCache.js';
@@ -333,7 +334,10 @@ export const fetchJobs = async (filters = {}, forceRefresh = false) => {
  * instead and run a single targeted equality check against the right column.
  */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PUBLIC_JOB_DETAIL_TTL_MS = 5 * 60 * 1000;
+const PUBLIC_JOB_DETAIL_STORAGE_PREFIX = 'vizagJobs_job_detail_v1:';
 const jobByIdCache = new Map();
+const inFlightJobByIdPromises = new Map();
 
 export const fetchJobById = async (idOrSlug, options = {}) => {
   const { forceRefresh = false } = options;
@@ -353,41 +357,71 @@ export const fetchJobById = async (idOrSlug, options = {}) => {
   // Cache buckets are per-scope so a public miss followed by an admin hit
   // (or vice-versa) doesn't return stale data from the wrong bucket.
   const cacheKey = includeAllStatuses ? `admin:${key}` : `public:${key}`;
-  const cached = jobByIdCache.get(cacheKey);
-  if (!forceRefresh && cached && Date.now() - cached.timestamp < CACHE_DURATION) {
-    return cached.job;
+  const detailTtlMs = includeAllStatuses ? CACHE_DURATION : PUBLIC_JOB_DETAIL_TTL_MS;
+  const storageKey = !includeAllStatuses
+    ? `${PUBLIC_JOB_DETAIL_STORAGE_PREFIX}${jobsTable}:${key}`
+    : null;
+
+  if (!forceRefresh) {
+    const cached = jobByIdCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < detailTtlMs) {
+      return cached.job;
+    }
+
+    if (storageKey) {
+      const stored = readTimedStorageCache(storageKey, detailTtlMs);
+      if (stored && 'data' in stored) {
+        jobByIdCache.set(cacheKey, { job: stored.data, timestamp: stored.timestamp });
+        return stored.data;
+      }
+    }
+
+    if (inFlightJobByIdPromises.has(cacheKey)) {
+      return inFlightJobByIdPromises.get(cacheKey);
+    }
   }
 
   const lookupColumn = UUID_RE.test(key) ? 'id' : 'slug';
 
-  const data = await retryWithBackoff(async () => {
-    let query = client.from(jobsTable).select('*').eq(lookupColumn, key).limit(1);
+  const fetchPromise = (async () => {
+    try {
+      const data = await retryWithBackoff(async () => {
+        let query = client.from(jobsTable).select('*').eq(lookupColumn, key).limit(1);
 
-    // Admin viewers can read drafts/archived rows (RLS still gates this);
-    // public viewers only see published jobs.
-    if (!includeAllStatuses) {
-      query = query.eq('status', 'published');
+        // Admin viewers can read drafts/archived rows (RLS still gates this);
+        // public viewers only see published jobs.
+        if (!includeAllStatuses) {
+          query = query.eq('status', 'published');
+        }
+
+        const { data: rows, error } = await query;
+
+        if (error) {
+          throw new Error(`Supabase job lookup failed: ${error.message}`);
+        }
+        return rows;
+      });
+
+      const row = Array.isArray(data) && data.length > 0 ? data[0] : null;
+      const job = row ? processJobData(row, 0) : null;
+
+      // For public requests, enforce the display window (180 days for direct/admin, 30 days for aggregator).
+      const resolvedJob =
+        !includeAllStatuses && job && !isJobWithinPublicDisplayWindow(job) ? null : job;
+
+      const now = Date.now();
+      jobByIdCache.set(cacheKey, { job: resolvedJob, timestamp: now });
+      if (storageKey && resolvedJob) {
+        writeTimedStorageCache(storageKey, resolvedJob, { now: () => now });
+      }
+      return resolvedJob;
+    } finally {
+      inFlightJobByIdPromises.delete(cacheKey);
     }
+  })();
 
-    const { data: rows, error } = await query;
-
-    if (error) {
-      throw new Error(`Supabase job lookup failed: ${error.message}`);
-    }
-    return rows;
-  });
-
-  const row = Array.isArray(data) && data.length > 0 ? data[0] : null;
-  const job = row ? processJobData(row, 0) : null;
-
-  // For public requests, enforce the display window (180 days for direct/admin, 30 days for aggregator).
-  if (!includeAllStatuses && job && !isJobWithinPublicDisplayWindow(job)) {
-    jobByIdCache.set(cacheKey, { job: null, timestamp: Date.now() });
-    return null;
-  }
-
-  jobByIdCache.set(cacheKey, { job, timestamp: Date.now() });
-  return job;
+  inFlightJobByIdPromises.set(cacheKey, fetchPromise);
+  return fetchPromise;
 };
 
 /** Published jobs marked for the Instagram bio page (/apply), newest first (default top 10). */
@@ -647,8 +681,10 @@ export const fetchPaginatedPublicJobs = async (filters = {}, options = {}) => {
 export const clearJobsCache = () => {
   jobsCache.clear();
   jobByIdCache.clear();
+  inFlightJobByIdPromises.clear();
   paginatedJobsCache.clear();
   inFlightPaginatedPromises.clear();
+  clearTimedStorageCacheByPrefix(PUBLIC_JOB_DETAIL_STORAGE_PREFIX);
   statsMemoryCache = { data: null, timestamp: 0 };
   instagramJobsCache.jobs = null;
   instagramJobsCache.timestamp = 0;

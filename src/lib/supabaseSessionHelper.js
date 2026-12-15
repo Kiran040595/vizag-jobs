@@ -78,3 +78,18 @@ export const getStoredSupabaseSession = () => {
 
   return null;
 };
+
+/**
+ * Read the current authenticated user from the local Supabase session cache
+ * without triggering a redundant GET /auth/v1/user round-trip on every read.
+ */
+export const getSessionUser = async (client) => {
+  if (!client?.auth?.getSession) {
+    return null;
+  }
+  const { data, error } = await client.auth.getSession();
+  if (error) {
+    return null;
+  }
+  return data?.session?.user || null;
+};

@@ -12,6 +12,11 @@ import {
   PUSH_SYNC_TTL_MS,
   shouldSyncPushSubscription,
 } from '../src/lib/pushSyncThrottle.js';
+import {
+  clearAuthRoleCache,
+  readAuthRoleCache,
+  writeAuthRoleCache,
+} from '../src/lib/authRoleCache.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -115,6 +120,60 @@ assert.match(blogsSrc, /readTimedStorageCache/);
 assert.match(jobQuestionsSrc, /RECENT_COMMUNITY_QA_TTL_MS = 10 \* 60 \* 1000/);
 assert.match(jobQuestionsSrc, /readTimedStorageCache/);
 assert.match(jobsSrc, /PUBLIC_STATS_TTL_MS = 10 \* 60 \* 1000/);
+assert.match(jobsSrc, /PUBLIC_JOB_DETAIL_STORAGE_PREFIX/);
 assert.match(jobsSrc, /readTimedStorageCache/);
+assert.match(jobQuestionsSrc, /JOB_QUESTIONS_STORAGE_PREFIX/);
+
+// 4. Auth role cache shares lookups across tabs and clears both storages cleanly
+{
+  const local = createMockStorage();
+  const session = createMockStorage();
+  let clock = 50_000;
+
+  writeAuthRoleCache('role-key', 'user-a', { isAdmin: false }, { localStorage: local, now: () => clock });
+  assert.deepEqual(
+    readAuthRoleCache('role-key', 'user-a', 60_000, {
+      localStorage: local,
+      sessionStorage: session,
+      now: () => clock + 10_000,
+    }),
+    { userId: 'user-a', isAdmin: false },
+  );
+  assert.equal(
+    readAuthRoleCache('role-key', 'user-b', 60_000, {
+      localStorage: local,
+      sessionStorage: session,
+      now: () => clock + 10_000,
+    }),
+    null,
+  );
+  clearAuthRoleCache('role-key', { localStorage: local, sessionStorage: session });
+  assert.equal(local.getItem('role-key'), null);
+}
+
+// 5. Verify SiteChatBot avoids mount-time GET ping and auth/service callers use shared helpers
+const siteChatBotSrc = readFileSync(path.join(repoRoot, 'src/components/SiteChatBot.jsx'), 'utf8');
+assert.doesNotMatch(siteChatBotSrc, /fetchSiteChatMeta/);
+assert.match(siteChatBotSrc, /DEFAULT_CHAT_SUGGESTIONS/);
+
+for (const contextFile of [
+  'src/context/AdminAuthContext.jsx',
+  'src/context/EmployerAuthContext.jsx',
+  'src/context/StudentAuthContext.jsx',
+]) {
+  const src = readFileSync(path.join(repoRoot, contextFile), 'utf8');
+  assert.match(src, /readAuthRoleCache/);
+  assert.match(src, /writeAuthRoleCache/);
+  assert.match(src, /clearAuthRoleCache/);
+}
+
+for (const serviceFile of [
+  'src/services/jobApplications.js',
+  'src/services/studentJobs.js',
+  'src/services/studentConsent.js',
+]) {
+  const src = readFileSync(path.join(repoRoot, serviceFile), 'utf8');
+  assert.match(src, /getSessionUser/);
+}
 
 console.log('supabase-log-ingestion-reduction.test.mjs: ALL TESTS PASSED! OK');

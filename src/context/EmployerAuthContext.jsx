@@ -6,57 +6,31 @@ import { getAuthRedirectUrl } from '../lib/site';
 import { upsertEmployerProfile } from '../services/employerJobs';
 import { notifyAdminsNewEmployer } from '../services/replyNotifications';
 import { deferAuthWork } from '../lib/deferAuthWork';
-import { hasStoredSupabaseSession } from '../lib/supabaseSessionHelper';
+import { getStoredSupabaseSession, hasStoredSupabaseSession } from '../lib/supabaseSessionHelper';
 import { reportClientError } from '../lib/errorReporter';
+import {
+  clearAuthRoleCache,
+  readAuthRoleCache,
+  writeAuthRoleCache,
+} from '../lib/authRoleCache';
 
-const EMPLOYER_ACCESS_CACHE_TTL_MS = 15 * 60 * 1000;
+const EMPLOYER_ACCESS_CACHE_TTL_MS = 30 * 60 * 1000;
 const EMPLOYER_ACCESS_CACHE_KEY = 'vizagjobs:employer-access-cache';
 
-const readEmployerAccessCache = () => {
-  try {
-    const rawValue = sessionStorage.getItem(EMPLOYER_ACCESS_CACHE_KEY);
-    return rawValue ? JSON.parse(rawValue) : null;
-  } catch {
-    return null;
-  }
-};
+const writeEmployerAccessCache = (userId, isEmployer, profile) =>
+  writeAuthRoleCache(EMPLOYER_ACCESS_CACHE_KEY, userId, { isEmployer, profile });
 
-const writeEmployerAccessCache = (userId, isEmployer, profile) => {
-  try {
-    sessionStorage.setItem(
-      EMPLOYER_ACCESS_CACHE_KEY,
-      JSON.stringify({
-        userId,
-        isEmployer,
-        profile,
-        expiresAt: Date.now() + EMPLOYER_ACCESS_CACHE_TTL_MS,
-      })
-    );
-  } catch {
-    // Ignore cache write failures.
-  }
-};
-
-const clearEmployerAccessCache = () => {
-  try {
-    sessionStorage.removeItem(EMPLOYER_ACCESS_CACHE_KEY);
-  } catch {
-    // Ignore cache clear failures.
-  }
-};
+const clearEmployerAccessCache = () => clearAuthRoleCache(EMPLOYER_ACCESS_CACHE_KEY);
 
 const getCachedEmployerAccess = (userId) => {
-  const cachedValue = readEmployerAccessCache();
-
-  if (!cachedValue || cachedValue.userId !== userId) {
+  const cachedValue = readAuthRoleCache(
+    EMPLOYER_ACCESS_CACHE_KEY,
+    userId,
+    EMPLOYER_ACCESS_CACHE_TTL_MS,
+  );
+  if (!cachedValue) {
     return null;
   }
-
-  if (typeof cachedValue.expiresAt !== 'number' || cachedValue.expiresAt <= Date.now()) {
-    clearEmployerAccessCache();
-    return null;
-  }
-
   return {
     isEmployer: Boolean(cachedValue.isEmployer),
     profile: cachedValue.profile ?? null,
@@ -114,10 +88,18 @@ const getEmployerProfile = async (userId) => {
 };
 
 export function EmployerAuthProvider({ children }) {
-  const [session, setSession] = useState(null);
-  const [isEmployer, setIsEmployer] = useState(false);
-  const [profile, setProfile] = useState(null);
-  const [isLoading, setIsLoading] = useState(() => isSupabaseConfigured && Boolean(supabase) && hasStoredSupabaseSession());
+  const initialSession = isSupabaseConfigured && Boolean(supabase) ? getStoredSupabaseSession() : null;
+  const initialCached = initialSession?.user ? getCachedEmployerAccess(initialSession.user.id) : null;
+
+  const [session, setSession] = useState(() => initialSession);
+  const [isEmployer, setIsEmployer] = useState(() => Boolean(initialCached?.isEmployer));
+  const [profile, setProfile] = useState(() => initialCached?.profile ?? null);
+  const [isLoading, setIsLoading] = useState(() => {
+    if (!isSupabaseConfigured || !supabase) return false;
+    if (!hasStoredSupabaseSession()) return false;
+    if (initialSession && initialCached !== null) return false;
+    return true;
+  });
   const [authError, setAuthError] = useState('');
 
   const refreshEmployerAccess = async (userId) => {

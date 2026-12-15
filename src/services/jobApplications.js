@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient.js';
+import { getSessionUser } from '../lib/supabaseSessionHelper.js';
 import {
   APPLICATION_STATUSES,
   normalizeApplicationStatus,
@@ -52,10 +53,7 @@ export const fetchMyApplicationForJob = async (jobId) => {
     return null;
   }
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
+  const user = await getSessionUser(supabase);
   if (!user) {
     return null;
   }
@@ -180,15 +178,7 @@ export const fetchMyApplications = async () => {
     return [];
   }
 
-  let user;
-  const { data: sessionData } = await supabase.auth.getSession();
-  if (sessionData?.session?.user) {
-    user = sessionData.session.user;
-  } else {
-    const { data } = await supabase.auth.getUser();
-    user = data?.user || null;
-  }
-
+  const user = await getSessionUser(supabase);
   if (!user) {
     return [];
   }
@@ -257,10 +247,7 @@ export const submitJobApplication = async ({ jobId, coverNote, resumeFile, exist
     throw new Error('Supabase is not configured.');
   }
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
+  const user = await getSessionUser(supabase);
   if (!user) {
     throw new Error('You must be signed in as a student.');
   }

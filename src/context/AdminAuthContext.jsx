@@ -3,55 +3,27 @@ import { AdminAuthContext } from './adminAuthContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
 import { deferAuthWork } from '../lib/deferAuthWork';
 import { getStoredSupabaseSession, hasStoredSupabaseSession } from '../lib/supabaseSessionHelper';
+import {
+  clearAuthRoleCache,
+  readAuthRoleCache,
+  writeAuthRoleCache,
+} from '../lib/authRoleCache';
 
 const ADMIN_ACCESS_CACHE_TTL_MS = 15 * 60 * 1000;
 const ADMIN_ACCESS_CACHE_KEY = 'vizagjobs:admin-access-cache';
 
-const readAdminAccessCache = () => {
-  try {
-    const rawValue = sessionStorage.getItem(ADMIN_ACCESS_CACHE_KEY);
-    return rawValue ? JSON.parse(rawValue) : null;
-  } catch {
-    return null;
-  }
-};
+const writeAdminAccessCache = (userId, isAdmin) =>
+  writeAuthRoleCache(ADMIN_ACCESS_CACHE_KEY, userId, { isAdmin });
 
-const writeAdminAccessCache = (userId, isAdmin) => {
-  try {
-    sessionStorage.setItem(
-      ADMIN_ACCESS_CACHE_KEY,
-      JSON.stringify({
-        userId,
-        isAdmin,
-        expiresAt: Date.now() + ADMIN_ACCESS_CACHE_TTL_MS,
-      })
-    );
-  } catch {
-    // Ignore cache write failures and keep auth usable.
-  }
-};
-
-const clearAdminAccessCache = () => {
-  try {
-    sessionStorage.removeItem(ADMIN_ACCESS_CACHE_KEY);
-  } catch {
-    // Ignore cache clear failures and keep auth usable.
-  }
-};
+const clearAdminAccessCache = () => clearAuthRoleCache(ADMIN_ACCESS_CACHE_KEY);
 
 const getCachedAdminAccess = (userId) => {
-  const cachedValue = readAdminAccessCache();
-
-  if (!cachedValue || cachedValue.userId !== userId) {
-    return null;
-  }
-
-  if (typeof cachedValue.expiresAt !== 'number' || cachedValue.expiresAt <= Date.now()) {
-    clearAdminAccessCache();
-    return null;
-  }
-
-  return Boolean(cachedValue.isAdmin);
+  const cachedValue = readAuthRoleCache(
+    ADMIN_ACCESS_CACHE_KEY,
+    userId,
+    ADMIN_ACCESS_CACHE_TTL_MS,
+  );
+  return cachedValue ? Boolean(cachedValue.isAdmin) : null;
 };
 
 const withTimeout = (promise, ms = 5000) => {

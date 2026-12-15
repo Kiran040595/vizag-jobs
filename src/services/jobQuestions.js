@@ -602,14 +602,21 @@ export const fetchAdminAllJobQuestions = async ({
 const publishedQuestionsCache = new Map();
 const inFlightQuestionPromises = new Map();
 const PUBLISHED_QUESTIONS_TTL_MS = 3 * 60 * 1000; // 3 minutes
+const JOB_QUESTIONS_STORAGE_PREFIX = 'vizagJobs_job_qa_v1:';
 
 export const invalidatePublishedJobQuestionsCache = (jobId = null) => {
   if (jobId) {
     publishedQuestionsCache.delete(jobId);
     inFlightQuestionPromises.delete(jobId);
+    try {
+      window?.localStorage?.removeItem(`${JOB_QUESTIONS_STORAGE_PREFIX}${jobId}`);
+    } catch {
+      // ignore storage cleanup errors
+    }
   } else {
     publishedQuestionsCache.clear();
     inFlightQuestionPromises.clear();
+    clearTimedStorageCacheByPrefix(JOB_QUESTIONS_STORAGE_PREFIX);
   }
   recentCommunityQaCache.clear();
   inFlightCommunityQaPromises.clear();
@@ -623,11 +630,20 @@ export const fetchPublishedJobQuestions = async (jobId, options = {}) => {
     return [];
   }
 
+  const storageKey = `${JOB_QUESTIONS_STORAGE_PREFIX}${jobId}`;
+
   if (!forceRefresh) {
     const cached = publishedQuestionsCache.get(jobId);
     if (cached && Date.now() - cached.timestamp < PUBLISHED_QUESTIONS_TTL_MS) {
       return cached.data;
     }
+
+    const stored = readTimedStorageCache(storageKey, PUBLISHED_QUESTIONS_TTL_MS);
+    if (stored && Array.isArray(stored.data)) {
+      publishedQuestionsCache.set(jobId, { timestamp: stored.timestamp, data: stored.data });
+      return stored.data;
+    }
+
     if (inFlightQuestionPromises.has(jobId)) {
       return inFlightQuestionPromises.get(jobId);
     }
@@ -648,7 +664,9 @@ export const fetchPublishedJobQuestions = async (jobId, options = {}) => {
       }
 
       const mapped = (data || []).map(mapQuestion);
-      publishedQuestionsCache.set(jobId, { timestamp: Date.now(), data: mapped });
+      const now = Date.now();
+      publishedQuestionsCache.set(jobId, { timestamp: now, data: mapped });
+      writeTimedStorageCache(storageKey, mapped, { now: () => now });
       return mapped;
     } finally {
       inFlightQuestionPromises.delete(jobId);

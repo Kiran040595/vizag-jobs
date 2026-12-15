@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient';
+import { getSessionUser } from '../lib/supabaseSessionHelper';
 import { validateStudentConsents } from '../lib/studentConsent';
 
 const mapError = (error, fallbackMessage) =>
@@ -13,9 +14,7 @@ export const recordStudentRegistrationConsents = async (consents, { userId } = {
 
   let resolvedUserId = userId;
   if (!resolvedUserId) {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await getSessionUser(supabase);
     resolvedUserId = user?.id;
   }
 

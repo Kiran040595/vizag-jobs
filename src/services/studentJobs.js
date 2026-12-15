@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient';
+import { getSessionUser } from '../lib/supabaseSessionHelper';
 import { validateStudentProfilePayload } from '../lib/studentProfileValidation';
 
 export { validateStudentProfilePayload } from '../lib/studentProfileValidation';
@@ -11,9 +12,7 @@ export const fetchStudentProfile = async () => {
     throw new Error('Supabase is not configured.');
   }
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) {
     throw new Error('You must be signed in.');
@@ -37,9 +36,7 @@ export const upsertStudentProfile = async (profile) => {
     throw new Error('Supabase is not configured.');
   }
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) {
     throw new Error('You must be signed in.');
@@ -72,9 +69,7 @@ export const updateStudentQuickDetails = async (patch) => {
     throw new Error('Supabase is not configured.');
   }
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser(supabase);
 
   if (!user) {
     throw new Error('You must be signed in.');

@@ -8,52 +8,28 @@ import { recordStudentRegistrationConsents } from '../services/studentConsent';
 import { upsertStudentProfile } from '../services/studentJobs';
 import { resolveStudentLoginEmail } from '../lib/studentPhoneAuth';
 import { deferAuthWork } from '../lib/deferAuthWork';
-import { hasStoredSupabaseSession } from '../lib/supabaseSessionHelper';
+import { getStoredSupabaseSession, hasStoredSupabaseSession } from '../lib/supabaseSessionHelper';
+import {
+  clearAuthRoleCache,
+  readAuthRoleCache,
+  writeAuthRoleCache,
+} from '../lib/authRoleCache';
 
-const STUDENT_ACCESS_CACHE_TTL_MS = 15 * 60 * 1000;
+const STUDENT_ACCESS_CACHE_TTL_MS = 30 * 60 * 1000;
 const STUDENT_ACCESS_CACHE_KEY = 'vizagjobs:student-access-cache';
 
-const readStudentAccessCache = () => {
-  try {
-    const rawValue = sessionStorage.getItem(STUDENT_ACCESS_CACHE_KEY);
-    return rawValue ? JSON.parse(rawValue) : null;
-  } catch {
-    return null;
-  }
-};
+const writeStudentAccessCache = (userId, isStudent, profile, profileComplete) =>
+  writeAuthRoleCache(STUDENT_ACCESS_CACHE_KEY, userId, { isStudent, profile, profileComplete });
 
-const writeStudentAccessCache = (userId, isStudent, profile, profileComplete) => {
-  try {
-    sessionStorage.setItem(
-      STUDENT_ACCESS_CACHE_KEY,
-      JSON.stringify({
-        userId,
-        isStudent,
-        profile,
-        profileComplete,
-        expiresAt: Date.now() + STUDENT_ACCESS_CACHE_TTL_MS,
-      }),
-    );
-  } catch {
-    // Ignore cache write failures.
-  }
-};
-
-const clearStudentAccessCache = () => {
-  try {
-    sessionStorage.removeItem(STUDENT_ACCESS_CACHE_KEY);
-  } catch {
-    // Ignore cache clear failures.
-  }
-};
+const clearStudentAccessCache = () => clearAuthRoleCache(STUDENT_ACCESS_CACHE_KEY);
 
 const getCachedStudentAccess = (userId) => {
-  const cachedValue = readStudentAccessCache();
-  if (!cachedValue || cachedValue.userId !== userId) {
-    return null;
-  }
-  if (typeof cachedValue.expiresAt !== 'number' || cachedValue.expiresAt <= Date.now()) {
-    clearStudentAccessCache();
+  const cachedValue = readAuthRoleCache(
+    STUDENT_ACCESS_CACHE_KEY,
+    userId,
+    STUDENT_ACCESS_CACHE_TTL_MS,
+  );
+  if (!cachedValue) {
     return null;
   }
   return {
@@ -84,11 +60,19 @@ const getStudentProfile = async (userId) => {
 };
 
 export function StudentAuthProvider({ children }) {
-  const [session, setSession] = useState(null);
-  const [isStudent, setIsStudent] = useState(false);
-  const [profileComplete, setProfileComplete] = useState(false);
-  const [profile, setProfile] = useState(null);
-  const [isLoading, setIsLoading] = useState(() => isSupabaseConfigured && Boolean(supabase) && hasStoredSupabaseSession());
+  const initialSession = isSupabaseConfigured && Boolean(supabase) ? getStoredSupabaseSession() : null;
+  const initialCached = initialSession?.user ? getCachedStudentAccess(initialSession.user.id) : null;
+
+  const [session, setSession] = useState(() => initialSession);
+  const [isStudent, setIsStudent] = useState(() => Boolean(initialCached?.isStudent));
+  const [profileComplete, setProfileComplete] = useState(() => Boolean(initialCached?.profileComplete));
+  const [profile, setProfile] = useState(() => initialCached?.profile ?? null);
+  const [isLoading, setIsLoading] = useState(() => {
+    if (!isSupabaseConfigured || !supabase) return false;
+    if (!hasStoredSupabaseSession()) return false;
+    if (initialSession && initialCached !== null) return false;
+    return true;
+  });
   const [authError, setAuthError] = useState('');
 
   const refreshStudentAccess = async (userId) => {

@@ -5,7 +5,6 @@ import { SITE_CONTACT_EMAIL } from '../lib/siteLegal.js';
 import { isCategoryListingPath } from '../lib/jobCategoryPages.js';
 import {
   DEFAULT_CHAT_SUGGESTIONS,
-  fetchSiteChatMeta,
   sendSiteChatMessage,
 } from '../services/siteChat.js';
 
@@ -114,19 +113,6 @@ export default function SiteChatBot() {
     if (!isOpen || !listRef.current) return;
     listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [isOpen, messages, isSending, error]);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchSiteChatMeta()
-      .then((data) => {
-        if (cancelled || !Array.isArray(data?.suggestions) || data.suggestions.length === 0) return;
-        setSuggestions(data.suggestions);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   if (isHidden) {
     return null;

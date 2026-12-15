@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   hasStoredSupabaseSession,
   getStoredSupabaseSession,
+  getSessionUser,
 } from '../src/lib/supabaseSessionHelper.js';
 
 test('hasStoredSupabaseSession returns false when localStorage is empty', () => {
@@ -85,5 +86,23 @@ test('hasStoredSupabaseSession and getStoredSupabaseSession safely handle Securi
     assert.equal(hasStoredSupabaseSession(), false);
     assert.equal(getStoredSupabaseSession(), null);
   });
+});
+
+test('getSessionUser returns local session user without calling auth.getUser', async () => {
+  let getUserCalled = false;
+  const mockClient = {
+    auth: {
+      getSession: async () => ({ data: { session: { user: { id: 'stu-1' } } }, error: null }),
+      getUser: async () => {
+        getUserCalled = true;
+        return { data: { user: null } };
+      },
+    },
+  };
+
+  const user = await getSessionUser(mockClient);
+  assert.deepEqual(user, { id: 'stu-1' });
+  assert.equal(getUserCalled, false);
+  assert.equal(await getSessionUser(null), null);
 });
 
