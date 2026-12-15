@@ -1,5 +1,6 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
 import { mapStudentProfileRow } from '../lib/adminStudentProfile.js';
+import { fetchRowsInChunks } from '../lib/supabaseChunkQuery.js';
 
 export function parseUserAgentDetails(uaString) {
   const ua = String(uaString || '').toLowerCase();
@@ -144,17 +145,18 @@ export const fetchNotificationAnalyticsData = async () => {
     ),
   ];
 
-  const jobsRes =
-    allJobIds.length > 0
-      ? await safeQuery(
-          supabase
-            .from('jobs')
-            .select(
-              'id, title, company, location, slug, created_by, reviewed_by, reviewed_at, posted_at, status, source_name, apply_click_count, application_count, seo_meta',
-            )
-            .in('id', allJobIds),
-        )
-      : { data: [] };
+  const jobsRes = {
+    data: await fetchRowsInChunks(
+      (batch) =>
+        supabase
+          .from('jobs')
+          .select(
+            'id, title, company, location, slug, created_by, reviewed_by, reviewed_at, posted_at, status, source_name, apply_click_count, application_count, seo_meta',
+          )
+          .in('id', batch),
+      allJobIds,
+    ),
+  };
   const jobsById = Object.fromEntries((jobsRes.data || []).map((j) => [j.id, j]));
 
   const subUserIds = [...new Set(subscriptions.map((s) => s.user_id).filter(Boolean))];
@@ -177,28 +179,22 @@ export const fetchNotificationAnalyticsData = async () => {
     ...new Set([...subUserIds, ...openUserIds, ...replyUserIds]),
   ];
 
-  const studentsRes =
-    allCandidateUserIds.length > 0
-      ? await safeQuery(
-          supabase
-            .from('student_profiles')
-            .select('*')
-            .in('user_id', allCandidateUserIds),
-        )
-      : { data: [] };
+  const studentsRes = {
+    data: await fetchRowsInChunks(
+      (batch) => supabase.from('student_profiles').select('*').in('user_id', batch),
+      allCandidateUserIds,
+    ),
+  };
   const studentsByUserId = Object.fromEntries(
     (studentsRes.data || []).map((s) => [s.user_id, mapStudentProfileRow(s)]),
   );
 
-  const adminsRes =
-    allCandidateUserIds.length > 0
-      ? await safeQuery(
-          supabase
-            .from('admin_users')
-            .select('user_id, email')
-            .in('user_id', allCandidateUserIds),
-        )
-      : { data: [] };
+  const adminsRes = {
+    data: await fetchRowsInChunks(
+      (batch) => supabase.from('admin_users').select('user_id, email').in('user_id', batch),
+      allCandidateUserIds,
+    ),
+  };
   const adminsByUserId = Object.fromEntries(
     (adminsRes.data || []).map((a) => [a.user_id, a]),
   );
@@ -207,15 +203,16 @@ export const fetchNotificationAnalyticsData = async () => {
   const allEmployerLookupIds = [
     ...new Set([...creatorIds, ...allCandidateUserIds]),
   ];
-  const employersRes =
-    allEmployerLookupIds.length > 0
-      ? await safeQuery(
-          supabase
-            .from('employer_profiles')
-            .select('user_id, company_name, contact_name, contact_email')
-            .in('user_id', allEmployerLookupIds),
-        )
-      : { data: [] };
+  const employersRes = {
+    data: await fetchRowsInChunks(
+      (batch) =>
+        supabase
+          .from('employer_profiles')
+          .select('user_id, company_name, contact_name, contact_email')
+          .in('user_id', batch),
+      allEmployerLookupIds,
+    ),
+  };
   const employersByUserId = Object.fromEntries((employersRes.data || []).map((e) => [e.user_id, e]));
 
   // Device user_agent -> subscriber user_id lookup to correlate opens

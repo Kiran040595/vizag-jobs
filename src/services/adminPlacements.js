@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient.js';
+import { fetchRowsInChunks } from '../lib/supabaseChunkQuery.js';
 
 export const mapPlacementRecord = (row, source = 'direct_application') => {
   if (!row) return null;
@@ -59,8 +60,7 @@ export const fetchAdminPlacements = async () => {
           updated_at,
           student_user_id,
           profile_snapshot,
-          job:jobs(id, title, company, role, location, status),
-          student:student_profiles(user_id, full_name, phone, contact_email, degree, branch, college, graduation_year, is_paid, payment_amount, payment_date, placed_company, payment_notes)
+          job:jobs(id, title, company, role, location, status)
         `)
         .in('status', ['hired', 'joined'])
         .order('updated_at', { ascending: false }),
@@ -73,15 +73,56 @@ export const fetchAdminPlacements = async () => {
           updated_at,
           candidate_user_id,
           profile_snapshot,
-          job:jobs(id, title, company, role, location, status),
-          student:student_profiles(user_id, full_name, phone, contact_email, degree, branch, college, graduation_year, is_paid, payment_amount, payment_date, placed_company, payment_notes)
+          job:jobs(id, title, company, role, location, status)
         `)
         .in('status', ['hired', 'joined'])
         .order('updated_at', { ascending: false }),
     ]);
 
-    const directList = (appsRes.data || []).map((row) => mapPlacementRecord(row, 'direct_application')).filter(Boolean);
-    const suitableList = (suitableRes.data || []).map((row) => mapPlacementRecord(row, 'suitable_profile')).filter(Boolean);
+    if (appsRes.error) {
+      console.warn('Could not load hired job applications:', appsRes.error.message);
+    }
+    if (suitableRes.error) {
+      console.warn('Could not load hired suitable profiles:', suitableRes.error.message);
+    }
+
+    const appRows = appsRes.data || [];
+    const suitableRows = suitableRes.data || [];
+
+    // Neither table holds an FK directly to student_profiles (both reference auth.users),
+    // so fetch student_profiles separately in bounded chunks to avoid PostgREST PGRST200/400 errors.
+    const studentIds = [
+      ...appRows.map((r) => r.student_user_id),
+      ...suitableRows.map((r) => r.candidate_user_id),
+    ];
+    const studentRows = await fetchRowsInChunks(
+      (batch) =>
+        supabase
+          .from('student_profiles')
+          .select(
+            'user_id, full_name, phone, contact_email, degree, branch, college, graduation_year, is_paid, payment_amount, payment_date, placed_company, payment_notes',
+          )
+          .in('user_id', batch),
+      studentIds,
+    );
+    const studentByUserId = new Map(studentRows.map((s) => [s.user_id, s]));
+
+    const directList = appRows
+      .map((row) =>
+        mapPlacementRecord(
+          { ...row, student: studentByUserId.get(row.student_user_id) || null },
+          'direct_application',
+        ),
+      )
+      .filter(Boolean);
+    const suitableList = suitableRows
+      .map((row) =>
+        mapPlacementRecord(
+          { ...row, student: studentByUserId.get(row.candidate_user_id) || null },
+          'suitable_profile',
+        ),
+      )
+      .filter(Boolean);
 
     const merged = [...directList, ...suitableList];
     merged.sort((a, b) => new Date(b.hiredAt || 0).getTime() - new Date(a.hiredAt || 0).getTime());
@@ -108,17 +149,25 @@ export const fetchCandidateActivePlacements = async (candidateUserIds = []) => {
   if (!supabase || !candidateUserIds.length) return new Map();
 
   try {
-    const [appsRes, suitableRes] = await Promise.all([
-      supabase
-        .from('job_applications')
-        .select('id, status, updated_at, student_user_id, job:jobs(id, title, company)')
-        .in('student_user_id', candidateUserIds)
-        .in('status', ['hired', 'joined']),
-      supabase
-        .from('job_suitable_profiles')
-        .select('id, status, updated_at, candidate_user_id, job:jobs(id, title, company)')
-        .in('candidate_user_id', candidateUserIds)
-        .in('status', ['hired', 'joined']),
+    const [appRows, suitableRows] = await Promise.all([
+      fetchRowsInChunks(
+        (batch) =>
+          supabase
+            .from('job_applications')
+            .select('id, status, updated_at, student_user_id, job:jobs(id, title, company)')
+            .in('student_user_id', batch)
+            .in('status', ['hired', 'joined']),
+        candidateUserIds,
+      ),
+      fetchRowsInChunks(
+        (batch) =>
+          supabase
+            .from('job_suitable_profiles')
+            .select('id, status, updated_at, candidate_user_id, job:jobs(id, title, company)')
+            .in('candidate_user_id', batch)
+            .in('status', ['hired', 'joined']),
+        candidateUserIds,
+      ),
     ]);
 
     const map = new Map();
@@ -135,8 +184,8 @@ export const fetchCandidateActivePlacements = async (candidateUserIds = []) => {
       });
     };
 
-    (appsRes.data || []).forEach((row) => processRow(row, 'student_user_id'));
-    (suitableRes.data || []).forEach((row) => processRow(row, 'candidate_user_id'));
+    appRows.forEach((row) => processRow(row, 'student_user_id'));
+    suitableRows.forEach((row) => processRow(row, 'candidate_user_id'));
 
     return map;
   } catch (err) {
