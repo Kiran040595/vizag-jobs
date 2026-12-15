@@ -33,16 +33,59 @@ function assertSupabase() {
 
 export async function fetchLinkedInLeads() {
   const client = assertSupabase();
-  const { data, error } = await client
-    .from('linkedin_leads')
-    .select('*')
-    .order('fetched_at', { ascending: false })
-    .limit(500);
+  const [pendingRes, recentRes] = await Promise.all([
+    client
+      .from('linkedin_leads')
+      .select('*')
+      .eq('review_status', 'pending_review')
+      .order('fetched_at', { ascending: false })
+      .limit(1000),
+    client
+      .from('linkedin_leads')
+      .select('*')
+      .neq('review_status', 'pending_review')
+      .order('fetched_at', { ascending: false })
+      .limit(500),
+  ]);
 
-  if (error) {
-    throw new Error(error.message || 'Could not load LinkedIn leads.');
+  if (pendingRes.error) {
+    throw new Error(pendingRes.error.message || 'Could not load pending LinkedIn leads.');
   }
-  return data || [];
+  if (recentRes.error) {
+    throw new Error(recentRes.error.message || 'Could not load LinkedIn leads.');
+  }
+
+  return [...(pendingRes.data || []), ...(recentRes.data || [])].sort(
+    (a, b) => Date.parse(b.fetched_at || b.created_at || '') - Date.parse(a.fetched_at || a.created_at || ''),
+  );
+}
+
+async function fetchAllLeadDedupeKeys(client) {
+  const keys = new Set();
+  const pageSize = 1000;
+  let page = 0;
+
+  while (true) {
+    const { data, error } = await client
+      .from('linkedin_leads')
+      .select('dedupe_key')
+      .range(page * pageSize, (page + 1) * pageSize - 1);
+
+    if (error) {
+      throw new Error(error.message || 'Could not load existing lead keys.');
+    }
+    for (const row of data || []) {
+      if (row?.dedupe_key) {
+        keys.add(String(row.dedupe_key).toLowerCase());
+      }
+    }
+    if (!data || data.length < pageSize) {
+      break;
+    }
+    page += 1;
+  }
+
+  return keys;
 }
 
 export async function fetchWhitelistEntries() {
@@ -323,6 +366,50 @@ async function logManualOutreachActivity({
   };
 }
 
+async function syncExistingWhitelistContact(
+  client,
+  whitelistEntry,
+  { email, companyName, hrName, phone, whatsappNumber } = {},
+) {
+  const patch = {};
+  const cleanCompany = cleanLeadCompanyName(companyName);
+  if (companyName && cleanCompany !== 'Unknown' && cleanCompany !== whitelistEntry.company_name) {
+    patch.company_name = cleanCompany;
+    patch.normalized_company_name = normalizeCompanyKey(cleanCompany);
+  }
+  if (isValidEmailAddress(email) && email.toLowerCase() !== String(whitelistEntry.email || '').toLowerCase()) {
+    patch.email = email.toLowerCase();
+    patch.email_domain = extractEmailDomain(email.toLowerCase());
+  }
+  const cleanHr = String(hrName ?? '').trim();
+  if (cleanHr && cleanHr !== String(whitelistEntry.hr_name || '').trim()) {
+    patch.hr_name = cleanHr;
+  }
+  const cleanPhone = normalizeIndianPhone(phone) || String(phone ?? '').trim();
+  if (cleanPhone && cleanPhone !== String(whitelistEntry.phone_number || '').trim()) {
+    patch.phone_number = cleanPhone;
+  }
+  const cleanWa = normalizeIndianPhone(whatsappNumber) || String(whatsappNumber ?? '').trim();
+  if (cleanWa && cleanWa !== String(whitelistEntry.whatsapp_number || '').trim()) {
+    patch.whatsapp_number = cleanWa;
+  }
+
+  if (Object.keys(patch).length === 0) {
+    return whitelistEntry;
+  }
+
+  const { data, error } = await client
+    .from('linkedin_outreach_whitelist')
+    .update(patch)
+    .eq('id', whitelistEntry.id)
+    .select('*')
+    .single();
+  if (error) {
+    return whitelistEntry;
+  }
+  return data || whitelistEntry;
+}
+
 /**
  * Save contact details and record a manual Gmail App / Gmail Web outreach send in the DB
  * when the admin taps "Open Gmail App" or "Gmail Web" from mobile or desktop.
@@ -345,16 +432,21 @@ export async function recordManualGmailOutreach({
     throw new Error('Please enter a valid recipient email address.');
   }
 
-  const whitelistRow =
-    whitelistEntry?.id
-      ? whitelistEntry
-      : await whitelistLeadDirectly(lead, {
-          email: cleanEmail,
-          companyName,
-          hrName,
-          phone: phoneNumber,
-          whatsappNumber,
-        });
+  const whitelistRow = whitelistEntry?.id
+    ? await syncExistingWhitelistContact(client, whitelistEntry, {
+        email: cleanEmail,
+        companyName,
+        hrName,
+        phone: phoneNumber,
+        whatsappNumber,
+      })
+    : await whitelistLeadDirectly(lead, {
+        email: cleanEmail,
+        companyName,
+        hrName,
+        phone: phoneNumber,
+        whatsappNumber,
+      });
 
   return logManualOutreachActivity({
     client,
@@ -393,16 +485,21 @@ export async function recordManualWhatsAppOutreach({
   const rawEmail = String(email || '').trim().toLowerCase();
   const validEmail = isValidEmailAddress(rawEmail) ? rawEmail : null;
 
-  const whitelistRow =
-    whitelistEntry?.id
-      ? whitelistEntry
-      : await whitelistLeadDirectly(lead, {
-          email: validEmail || '',
-          companyName,
-          hrName,
-          phone: phoneNumber || normalizedPhone,
-          whatsappNumber: whatsappNumber || normalizedPhone,
-        });
+  const whitelistRow = whitelistEntry?.id
+    ? await syncExistingWhitelistContact(client, whitelistEntry, {
+        email: validEmail || '',
+        companyName,
+        hrName,
+        phone: phoneNumber || normalizedPhone,
+        whatsappNumber: whatsappNumber || normalizedPhone,
+      })
+    : await whitelistLeadDirectly(lead, {
+        email: validEmail || '',
+        companyName,
+        hrName,
+        phone: phoneNumber || normalizedPhone,
+        whatsappNumber: whatsappNumber || normalizedPhone,
+      });
 
   return logManualOutreachActivity({
     client,
@@ -482,13 +579,32 @@ export async function updateWhitelistEntry(whitelistId, patch) {
     updateBody.company_name = cleanLeadCompanyName(patch.company_name);
     updateBody.normalized_company_name = normalizeCompanyKey(updateBody.company_name);
   }
-  if (typeof patch.email === 'string') {
-    const email = patch.email.trim().toLowerCase();
-    if (!isValidEmailAddress(email)) {
-      throw new Error('Invalid email address.');
+  if ('email' in patch) {
+    const email = String(patch.email || '').trim().toLowerCase();
+    if (!email) {
+      updateBody.email = null;
+      updateBody.email_domain = null;
+    } else {
+      if (!isValidEmailAddress(email)) {
+        throw new Error('Invalid email address.');
+      }
+      updateBody.email = email;
+      updateBody.email_domain = extractEmailDomain(email);
     }
-    updateBody.email = email;
-    updateBody.email_domain = extractEmailDomain(email);
+  }
+  if ('hr_name' in patch) {
+    updateBody.hr_name = String(patch.hr_name || '').trim() || null;
+  }
+  if ('phone_number' in patch) {
+    const rawPhone = String(patch.phone_number || '').trim();
+    updateBody.phone_number = rawPhone ? normalizeIndianPhone(rawPhone) || rawPhone : null;
+  }
+  if ('whatsapp_number' in patch) {
+    const rawWa = String(patch.whatsapp_number || '').trim();
+    updateBody.whatsapp_number = rawWa ? normalizeIndianPhone(rawWa) || rawWa : null;
+  }
+  if ('notes' in patch) {
+    updateBody.notes = String(patch.notes || '').trim() || null;
   }
 
   const { data, error } = await client
@@ -560,20 +676,128 @@ export async function publishLeadToSite(accessToken, lead, { status = 'published
   return { savedJob, updatedLead };
 }
 
+export async function bulkIgnoreLeads(leadIds = []) {
+  const ids = [...new Set((leadIds || []).filter(Boolean))];
+  if (ids.length === 0) return { updatedCount: 0 };
+  const client = assertSupabase();
+  const nowIso = new Date().toISOString();
+
+  const { data, error } = await client
+    .from('linkedin_leads')
+    .update({
+      review_status: 'ignored',
+      reviewed_at: nowIso,
+    })
+    .in('id', ids)
+    .select('id');
+
+  if (error) {
+    throw new Error(error.message || 'Could not bulk-ignore leads.');
+  }
+  return { updatedCount: (data || []).length };
+}
+
+export async function bulkPublishLeadsToSite(accessToken, leads = [], { status = 'published', runSeo = true } = {}) {
+  let published = 0;
+  let failed = 0;
+  const errors = [];
+
+  for (const lead of leads || []) {
+    if (!lead?.id || lead.published_job_id) continue;
+    try {
+      await publishLeadToSite(accessToken, lead, { status, runSeo });
+      published += 1;
+    } catch (err) {
+      failed += 1;
+      errors.push(`${lead.job_title || lead.id}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  return { published, failed, errors };
+}
+
+export async function reextractPendingLeadsContacts(pendingLeads = []) {
+  const client = assertSupabase();
+  let updatedCount = 0;
+  let newContactsFound = 0;
+
+  for (const lead of pendingLeads || []) {
+    if (!lead?.id) continue;
+    const reextracted = extractLinkedInLeadFromJob({
+      title: lead.job_title,
+      company_name: lead.company_name,
+      author_name: lead.author_name,
+      author_linkedin_url: lead.author_linkedin_url,
+      source_kind: lead.source_kind,
+      source_url: lead.source_url,
+      apply_link: lead.apply_link,
+      linkedin_post_text: lead.job_description,
+      description: lead.job_description,
+      extracted_emails: lead.extracted_emails,
+      extracted_phones: lead.extracted_phones,
+      primary_email: lead.primary_email,
+      primary_phone: lead.primary_phone,
+      whatsapp_number: lead.whatsapp_number,
+    });
+
+    const patch = {};
+    if (!lead.primary_email && reextracted.primary_email) {
+      patch.primary_email = reextracted.primary_email;
+      patch.extracted_emails = reextracted.extracted_emails;
+      newContactsFound += 1;
+    } else if (
+      reextracted.extracted_emails.length > (Array.isArray(lead.extracted_emails) ? lead.extracted_emails.length : 0)
+    ) {
+      patch.extracted_emails = reextracted.extracted_emails;
+    }
+
+    if (!lead.primary_phone && reextracted.primary_phone) {
+      patch.primary_phone = reextracted.primary_phone;
+      patch.extracted_phones = reextracted.extracted_phones;
+      if (!patch.primary_email) newContactsFound += 1;
+    }
+
+    if (!lead.whatsapp_number && reextracted.whatsapp_number) {
+      patch.whatsapp_number = reextracted.whatsapp_number;
+    }
+
+    if (
+      (!lead.company_name || lead.company_name.toLowerCase() === 'unknown') &&
+      reextracted.company_name &&
+      reextracted.company_name !== 'Unknown'
+    ) {
+      patch.company_name = reextracted.company_name;
+      patch.normalized_company_name = reextracted.normalized_company_name;
+    }
+
+    if (lead.author_name && reextracted.author_name && reextracted.author_name !== lead.author_name) {
+      patch.author_name = reextracted.author_name;
+    }
+
+    if (Object.keys(patch).length > 0) {
+      const { error } = await client.from('linkedin_leads').update(patch).eq('id', lead.id);
+      if (!error) {
+        updatedCount += 1;
+      }
+    }
+  }
+
+  return { scanned: pendingLeads.length, updatedCount, newContactsFound };
+}
+
 /**
  * Save browser-fetched LinkedIn items directly into `linkedin_leads` (instead of `public.jobs`),
  * matching against existing leads & `linkedin_outreach_whitelist`.
  */
 export async function saveFetchedLinkedInJobsAsLeads(siteJobs = [], accessToken = '') {
   const client = assertSupabase();
-  const [existingLeads, whitelist, settings] = await Promise.all([
-    fetchLinkedInLeads(),
+  const [existingKeys, whitelist, settings] = await Promise.all([
+    fetchAllLeadDedupeKeys(client),
     fetchWhitelistEntries(),
     fetchOutreachSettings().catch(() => null),
   ]);
   const autoSendEnabled = Boolean(settings?.auto_send_proposals);
 
-  const existingKeys = new Set(existingLeads.map((row) => String(row.dedupe_key || '').toLowerCase()));
   const seenBatch = new Set();
   const nowIso = new Date().toISOString();
 
@@ -584,6 +808,7 @@ export async function saveFetchedLinkedInJobsAsLeads(siteJobs = [], accessToken 
     proposalsSent: 0,
     skippedDuplicates: 0,
     ignoredBlocked: 0,
+    insertErrors: 0,
   };
 
   for (const job of siteJobs) {
@@ -598,19 +823,23 @@ export async function saveFetchedLinkedInJobsAsLeads(siteJobs = [], accessToken 
     const matched = findMatchingWhitelistEntry(lead, whitelist);
 
     if (matched && matched.status === 'blocked') {
-      await client.from('linkedin_leads').insert({
+      const { error: blockedErr } = await client.from('linkedin_leads').insert({
         ...lead,
         review_status: 'ignored',
         whitelist_id: matched.id,
         fetched_at: nowIso,
         reviewed_at: nowIso,
       });
+      if (blockedErr) {
+        summary.insertErrors += 1;
+        continue;
+      }
       summary.ignoredBlocked += 1;
       continue;
     }
 
     if (matched && matched.status === 'whitelisted') {
-      const { data: insertedLead } = await client
+      const { data: insertedLead, error: wlInsertErr } = await client
         .from('linkedin_leads')
         .insert({
           ...lead,
@@ -621,6 +850,11 @@ export async function saveFetchedLinkedInJobsAsLeads(siteJobs = [], accessToken 
         })
         .select('*')
         .single();
+
+      if (wlInsertErr) {
+        summary.insertErrors += 1;
+        continue;
+      }
 
       const nextCount = Number(matched.jobs_detected_count || 0) + 1;
       await client
@@ -663,11 +897,15 @@ export async function saveFetchedLinkedInJobsAsLeads(siteJobs = [], accessToken 
       continue;
     }
 
-    await client.from('linkedin_leads').insert({
+    const { error: pendingErr } = await client.from('linkedin_leads').insert({
       ...lead,
       review_status: 'pending_review',
       fetched_at: nowIso,
     });
+    if (pendingErr) {
+      summary.insertErrors += 1;
+      continue;
+    }
     summary.savedPendingReview += 1;
   }
 

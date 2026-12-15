@@ -9,12 +9,15 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  cleanLeadAuthorName,
   extractEmailsFromText,
   extractLinkedInLeadFromJob,
   extractPhonesFromText,
   extractWhatsAppNumbersFromText,
   findMatchingWhitelistEntry,
   formatWhatsAppHref,
+  inferCompanyNameFromLead,
+  isFollowupDue,
   isValidEmailAddress,
   isWithinCooldown,
   normalizeCompanyKey,
@@ -127,6 +130,108 @@ describe('linkedinLeadExtractor', () => {
     assert.equal(isWithinCooldown('2026-12-05T10:00:00.000Z', 7, now), true); // 6 days ago
     assert.equal(isWithinCooldown('2026-12-04T11:00:00.000Z', 7, now), true); // 6d 23h ago
     assert.equal(isWithinCooldown('2026-12-04T09:00:00.000Z', 7, now), false); // 7d 1h ago
+  });
+
+  it('extracts obfuscated emails without matching normal English prose', () => {
+    const text = `
+      Walk-in interview available at our Vizag office!
+      Send resume to hr [at] coastaltech [dot] com or talent(at)vizaglabs(dot)co(dot)in
+      or careers at harborsoft dot in.
+    `;
+    assert.deepEqual(extractEmailsFromText(text), [
+      'hr@coastaltech.com',
+      'talent@vizaglabs.co.in',
+      'careers@harborsoft.in',
+    ]);
+  });
+
+  it('cleans noisy LinkedIn HR headlines and infers company names from text or corporate domain', () => {
+    assert.equal(cleanLeadAuthorName('Priya Sharma | Talent Acquisition at Acme'), 'Priya Sharma');
+    assert.equal(cleanLeadAuthorName('Kiran Kumar — HR Lead'), 'Kiran Kumar');
+    assert.equal(cleanLeadAuthorName('Unknown'), null);
+
+    assert.equal(
+      inferCompanyNameFromLead({
+        companyName: 'Unknown',
+        primaryEmail: 'hr@gmail.com',
+        jobDescription: 'We at Coastal Infotech are hiring React Developers in Vizag.',
+      }),
+      'Coastal Infotech',
+    );
+    assert.equal(
+      inferCompanyNameFromLead({
+        companyName: 'Unknown',
+        primaryEmail: 'careers@vizagbytes.in',
+        jobDescription: 'Hiring Node.js developer immediately.',
+      }),
+      'Vizagbytes',
+    );
+    assert.equal(
+      inferCompanyNameFromLead({
+        companyName: 'Unknown',
+        primaryEmail: 'hr@gmail.com',
+        jobDescription: 'Hiring sales executives in Visakhapatnam.',
+      }),
+      'Unknown',
+    );
+  });
+
+  it('computes manual follow-up due status accurately', () => {
+    const now = new Date('2026-12-15T10:00:00.000Z');
+    assert.deepEqual(
+      isFollowupDue({ status: 'whitelisted', reply_status: 'awaiting_reply', last_proposal_sent_at: null }, 7, now),
+      { due: true, reason: 'never_contacted' },
+    );
+    assert.deepEqual(
+      isFollowupDue(
+        {
+          status: 'whitelisted',
+          reply_status: 'awaiting_reply',
+          last_proposal_sent_at: '2026-12-01T10:00:00.000Z',
+          last_job_detected_at: '2026-12-12T10:00:00.000Z',
+        },
+        7,
+        now,
+      ),
+      { due: true, reason: 'new_job_since_last_mail' },
+    );
+    assert.deepEqual(
+      isFollowupDue(
+        {
+          status: 'whitelisted',
+          reply_status: 'awaiting_reply',
+          last_proposal_sent_at: '2026-12-01T10:00:00.000Z',
+          last_job_detected_at: '2026-11-30T10:00:00.000Z',
+        },
+        7,
+        now,
+      ),
+      { due: true, reason: 'cooldown_elapsed' },
+    );
+    assert.deepEqual(
+      isFollowupDue(
+        {
+          status: 'whitelisted',
+          reply_status: 'awaiting_reply',
+          last_proposal_sent_at: '2026-12-12T10:00:00.000Z',
+        },
+        7,
+        now,
+      ),
+      { due: false, reason: null },
+    );
+    assert.deepEqual(
+      isFollowupDue(
+        { status: 'whitelisted', reply_status: 'replied', last_proposal_sent_at: '2026-12-01T10:00:00.000Z' },
+        7,
+        now,
+      ),
+      { due: false, reason: null },
+    );
+    assert.deepEqual(
+      isFollowupDue({ status: 'paused', reply_status: 'awaiting_reply', last_proposal_sent_at: null }, 7, now),
+      { due: false, reason: null },
+    );
   });
 });
 

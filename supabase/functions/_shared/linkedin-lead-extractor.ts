@@ -44,12 +44,29 @@ export function isValidEmailAddress(value: unknown): boolean {
   return true;
 }
 
+const ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF]/g;
+const BRACKET_AT_RE = /([a-zA-Z0-9._%+-]+)\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\{\s*at\s*\})\s*([a-zA-Z0-9.-]+)/gi;
+const BRACKET_DOT_RE = /([a-zA-Z0-9-]+)\s*(?:\[\s*dot\s*\]|\(\s*dot\s*\)|\{\s*dot\s*\})\s*([a-zA-Z0-9-]+)/gi;
+const WORD_AT_DOT_RE = /\b([a-zA-Z0-9._%+-]+)\s+at\s+([a-zA-Z0-9-]+(?:\s+dot\s+[a-zA-Z0-9-]+)+)\b/gi;
+
+export function normalizeObfuscatedEmailText(raw: unknown): string {
+  let str = String(raw || '').replace(ZERO_WIDTH_RE, '');
+  if (!str) return '';
+  str = str.replace(BRACKET_AT_RE, '$1@$2');
+  str = str.replace(BRACKET_DOT_RE, '$1.$2').replace(BRACKET_DOT_RE, '$1.$2');
+  str = str.replace(WORD_AT_DOT_RE, (_m, local, domainPart) => {
+    const normalizedDomain = String(domainPart).replace(/\s+dot\s+/gi, '.');
+    return `${local}@${normalizedDomain}`;
+  });
+  return str;
+}
+
 export function extractEmailsFromText(...texts: unknown[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
 
   for (const raw of texts) {
-    const str = String(raw || '');
+    const str = normalizeObfuscatedEmailText(raw);
     if (!str) continue;
     EMAIL_RE.lastIndex = 0;
     let match: RegExpExecArray | null;

@@ -21,6 +21,8 @@ export default function LinkedInLeadReviewCard({
   lead,
   settings = null,
   busy = false,
+  selected = false,
+  onToggleSelect,
   onSaveEdits,
   onOpenProposalModal,
   onQuickGmail,
@@ -37,6 +39,7 @@ export default function LinkedInLeadReviewCard({
   const [companyInput, setCompanyInput] = useState(lead.company_name || '');
   const [titleInput, setTitleInput] = useState(lead.job_title || '');
   const [showFullDesc, setShowFullDesc] = useState(false);
+  const [showEditFields, setShowEditFields] = useState(false);
 
   useEffect(() => {
     setEmailInput(lead.primary_email || '');
@@ -45,6 +48,7 @@ export default function LinkedInLeadReviewCard({
     setHrNameInput(lead.author_name || '');
     setCompanyInput(lead.company_name || '');
     setTitleInput(lead.job_title || '');
+    setShowEditFields(false);
   }, [
     lead.id,
     lead.primary_email,
@@ -132,9 +136,25 @@ export default function LinkedInLeadReviewCard({
   ]);
 
   return (
-    <li className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    <li
+      className={`rounded-3xl border bg-white p-4 shadow-sm transition sm:p-5 ${
+        selected ? 'border-cyan-500 ring-2 ring-cyan-100' : 'border-slate-200'
+      }`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
+          {onToggleSelect ? (
+            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+              <input
+                type="checkbox"
+                checked={selected}
+                onChange={() => onToggleSelect(lead.id)}
+                aria-label={`Select ${lead.job_title || 'lead'} at ${lead.company_name || 'company'}`}
+                className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+              />
+              <span>Select</span>
+            </label>
+          ) : null}
           <span
             className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
               isPost
@@ -157,6 +177,10 @@ export default function LinkedInLeadReviewCard({
             <span className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
               Phone / WA found
             </span>
+          ) : !emailInput.trim() ? (
+            <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+              No Contact Info
+            </span>
           ) : null}
           {lead.author_linkedin_url ? (
             <a
@@ -172,9 +196,61 @@ export default function LinkedInLeadReviewCard({
         <span className="text-xs text-slate-500">Fetched: {formatDate(lead.fetched_at || lead.created_at)}</span>
       </div>
 
+      {/* Mobile Quick Summary (collapses 6 input boxes into 1 tap unless editing) */}
+      <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:hidden">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="text-sm font-black text-slate-950 break-words">
+              {titleInput.trim() || 'Job opening'}
+            </h3>
+            <p className="mt-0.5 text-xs font-semibold text-slate-700 break-words">
+              {companyInput.trim() || 'Unknown'}
+              {hrNameInput.trim() ? ` · HR: ${hrNameInput.trim()}` : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowEditFields((v) => !v)}
+            className="min-h-11 shrink-0 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
+          >
+            {showEditFields || isDirty ? 'Hide Edit' : 'Edit Fields'}
+          </button>
+        </div>
+
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {emailInput.trim() ? (
+            <span className="max-w-full break-all rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-900">
+              ✉ {emailInput.trim()}
+            </span>
+          ) : null}
+          {phoneInput.trim() ? (
+            <a
+              href={`tel:${phoneInput.trim()}`}
+              className="inline-flex min-h-9 items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-900"
+            >
+              📞 {phoneInput.trim()}
+            </a>
+          ) : null}
+          {whatsappInput.trim() && waHref ? (
+            <a
+              href={waHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-9 items-center rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-900"
+            >
+              WA: {whatsappInput.trim()} ↗
+            </a>
+          ) : null}
+        </div>
+      </div>
+
       {/* Separated Contact & Job Fields */}
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+      <div
+        className={`mt-4 gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-3 ${
+          showEditFields || isDirty ? 'grid' : 'hidden'
+        }`}
+      >
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
           <label
             htmlFor={`lead-email-${lead.id}`}
             className="block text-[11px] font-bold uppercase tracking-wider text-slate-500"
@@ -187,7 +263,7 @@ export default function LinkedInLeadReviewCard({
             value={emailInput}
             onChange={(e) => setEmailInput(e.target.value)}
             placeholder="hr@company.com"
-            className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
+            className="mt-1.5 h-11 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-base text-slate-900 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100 sm:h-10 sm:text-sm"
           />
           {extractedEmails.length > 0 ? (
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -196,7 +272,7 @@ export default function LinkedInLeadReviewCard({
                   key={em}
                   type="button"
                   onClick={() => setEmailInput(em)}
-                  className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium transition ${
+                  className={`max-w-full break-all rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
                     emailInput.trim().toLowerCase() === em.toLowerCase()
                       ? 'border-cyan-500 bg-cyan-50 text-cyan-900'
                       : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
@@ -209,7 +285,7 @@ export default function LinkedInLeadReviewCard({
           ) : null}
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
           <div className="grid gap-2 sm:grid-cols-2">
             <div>
               <label
@@ -224,7 +300,7 @@ export default function LinkedInLeadReviewCard({
                 value={phoneInput}
                 onChange={(e) => setPhoneInput(e.target.value)}
                 placeholder="+91..."
-                className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
+                className="mt-1.5 h-11 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-base text-slate-900 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100 sm:h-10 sm:text-sm"
               />
             </div>
             <div>
@@ -240,7 +316,7 @@ export default function LinkedInLeadReviewCard({
                 value={whatsappInput}
                 onChange={(e) => setWhatsappInput(e.target.value)}
                 placeholder="+91..."
-                className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
+                className="mt-1.5 h-11 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-base text-slate-900 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100 sm:h-10 sm:text-sm"
               />
             </div>
           </div>
@@ -254,7 +330,7 @@ export default function LinkedInLeadReviewCard({
                     setPhoneInput(ph);
                     if (!whatsappInput.trim()) setWhatsappInput(ph);
                   }}
-                  className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
                 >
                   {ph}
                 </button>
@@ -273,7 +349,7 @@ export default function LinkedInLeadReviewCard({
           ) : null}
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:col-span-2 lg:col-span-1">
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:col-span-2 lg:col-span-1">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
             <div>
               <label
@@ -288,7 +364,7 @@ export default function LinkedInLeadReviewCard({
                 value={companyInput}
                 onChange={(e) => setCompanyInput(e.target.value)}
                 placeholder="Company name..."
-                className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
+                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-base font-semibold text-slate-900 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100 sm:h-10 sm:text-sm"
               />
             </div>
             <div>
@@ -304,7 +380,7 @@ export default function LinkedInLeadReviewCard({
                 value={hrNameInput}
                 onChange={(e) => setHrNameInput(e.target.value)}
                 placeholder="HR Name (for greeting)..."
-                className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
+                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-base text-slate-900 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100 sm:h-10 sm:text-sm"
               />
             </div>
           </div>
@@ -314,7 +390,7 @@ export default function LinkedInLeadReviewCard({
       {/* Role + Location + Description */}
       <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 flex-1">
+          <div className={`min-w-0 flex-1 ${showEditFields || isDirty ? 'block' : 'hidden sm:block'}`}>
             <label htmlFor={`lead-title-${lead.id}`} className="sr-only">
               Job Role / Title
             </label>
@@ -324,7 +400,7 @@ export default function LinkedInLeadReviewCard({
               value={titleInput}
               onChange={(e) => setTitleInput(e.target.value)}
               placeholder="Job title..."
-              className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-950 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
+              className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-bold text-slate-950 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100 sm:h-10 sm:text-sm"
             />
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
@@ -363,14 +439,14 @@ export default function LinkedInLeadReviewCard({
       </div>
 
       {/* Action Buttons */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           {isDirty ? (
             <button
               type="button"
               disabled={busy}
               onClick={() => onSaveEdits?.(lead.id, currentEdits)}
-              className="min-h-11 rounded-xl border border-cyan-300 bg-cyan-50 px-3.5 py-2 text-xs font-bold text-cyan-900 hover:bg-cyan-100 disabled:opacity-50"
+              className="col-span-2 min-h-11 rounded-xl border border-cyan-300 bg-cyan-50 px-3.5 py-2 text-xs font-bold text-cyan-900 hover:bg-cyan-100 disabled:opacity-50 sm:col-span-1"
             >
               Save Edits
             </button>
@@ -392,7 +468,7 @@ export default function LinkedInLeadReviewCard({
                   channel: 'gmail_app',
                 })
               }
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-rose-600 px-3.5 py-2 text-center text-xs font-bold text-white transition hover:bg-rose-700"
             >
               Send in Gmail ↗
             </a>
@@ -415,7 +491,7 @@ export default function LinkedInLeadReviewCard({
                   messageText: whatsappMessage,
                 })
               }
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#25D366] px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-[#1ebe5d]"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#25D366] px-3.5 py-2 text-center text-xs font-bold text-slate-950 transition hover:bg-[#1ebe5d]"
             >
               Send WhatsApp ↗
             </a>
@@ -425,7 +501,7 @@ export default function LinkedInLeadReviewCard({
             type="button"
             disabled={busy}
             onClick={() => onOpenProposalModal?.({ ...lead, ...currentEdits })}
-            className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+            className="min-h-11 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
           >
             Preview / Edit Mail
           </button>
@@ -443,13 +519,13 @@ export default function LinkedInLeadReviewCard({
             type="button"
             disabled={busy || Boolean(lead.published_job_id)}
             onClick={() => onPublishToSite?.({ ...lead, ...currentEdits })}
-            className="min-h-11 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-900 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+            className="col-span-2 min-h-11 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-900 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-1"
           >
             {lead.published_job_id ? 'Published on Site ✓' : 'Publish Job to Site'}
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <button
             type="button"
             disabled={busy}

@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AdminShell from '../components/admin/AdminShell';
 import LinkedInLeadReviewCard from '../components/admin/LinkedInLeadReviewCard';
 import ProposalEmailModal from '../components/admin/ProposalEmailModal';
 import LoadingSpinner from '../components/LoadingSpinner';
 import SEO from '../components/SEO';
 import { useAdminAuth } from '../hooks/useAdminAuth';
-import { formatWhatsAppHref, isWithinCooldown } from '../lib/linkedinLeadExtractor';
+import { formatWhatsAppHref, isFollowupDue, isWithinCooldown } from '../lib/linkedinLeadExtractor';
+import { LINKEDIN_POST_PRESET_OPTIONS } from '../lib/linkedinPostPresets';
 import {
   buildProposalMailUrls,
   buildWhatsAppComposeUrl,
@@ -17,6 +18,8 @@ import {
   renderProposalTemplate,
 } from '../lib/linkedinProposalTemplate';
 import {
+  bulkIgnoreLeads,
+  bulkPublishLeadsToSite,
   fetchLinkedInLeads,
   fetchOutreachEmails,
   fetchOutreachSettings,
@@ -25,6 +28,7 @@ import {
   publishLeadToSite,
   recordManualGmailOutreach,
   recordManualWhatsAppOutreach,
+  reextractPendingLeadsContacts,
   saveFetchedLinkedInJobsAsLeads,
   saveOutreachSettings,
   sendLinkedInProposal,
@@ -42,6 +46,21 @@ const REPLY_STATUS_OPTIONS = [
   { value: 'onboarded', label: 'Onboarded Employer', badge: 'bg-emerald-100 text-emerald-900 border-emerald-200' },
   { value: 'declined', label: 'Declined', badge: 'bg-rose-100 text-rose-800 border-rose-200' },
 ];
+
+const FOLLOWUP_REASON_LABEL = {
+  never_contacted: 'Never contacted',
+  new_job_since_last_mail: 'New job since last mail',
+  cooldown_elapsed: 'Follow-up due',
+};
+
+const hasPhoneOrWhatsapp = (lead) =>
+  Boolean(
+    lead?.primary_phone ||
+      lead?.whatsapp_number ||
+      (Array.isArray(lead?.extracted_phones) && lead.extracted_phones.length > 0),
+  );
+
+const hasAnyLeadContact = (lead) => Boolean(lead?.primary_email) || hasPhoneOrWhatsapp(lead);
 
 const formatDateTime = (value) => {
   if (!value) return '—';
@@ -64,20 +83,39 @@ export default function AdminLinkedInOutreachPage() {
   const [emailLogs, setEmailLogs] = useState([]);
   const [settings, setSettings] = useState(null);
 
-  // Review Tab Filters
-  const [reviewFilter, setReviewFilter] = useState('has_email'); // 'all' | 'has_email' | 'no_email' | 'linkedin_posts' | 'linkedin_jobs' | 'ignored' | 'published_to_site'
+  // Review Tab Filters & Bulk Selection
+  const [reviewFilter, setReviewFilter] = useState('has_contact'); // 'has_contact' | 'has_email' | 'has_phone' | 'all' | 'no_contact' | 'no_email' | 'linkedin_posts' | 'linkedin_jobs' | 'ignored' | 'published_to_site'
+  const hasResolvedInitialFilterRef = useRef(false);
   const [reviewSearch, setReviewSearch] = useState('');
   const [reviewPage, setReviewPage] = useState(1);
   const [busyLeadId, setBusyLeadId] = useState('');
+  const [selectedLeadIds, setSelectedLeadIds] = useState([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [reextracting, setReextracting] = useState(false);
 
-  // Whitelist Tab Filters
+  // Whitelist Tab Filters & Inline Edit
   const [whitelistStatusFilter, setWhitelistStatusFilter] = useState('whitelisted'); // 'whitelisted' | 'paused' | 'blocked' | 'all'
+  const [whitelistReplyFilter, setWhitelistReplyFilter] = useState('all'); // 'all' | 'followup_due' | 'awaiting_reply' | 'replied' | 'onboarded' | 'declined'
   const [whitelistSearch, setWhitelistSearch] = useState('');
   const [expandedWhitelistId, setExpandedWhitelistId] = useState('');
+  const [editingWhitelistId, setEditingWhitelistId] = useState('');
+  const [whitelistEditForm, setWhitelistEditForm] = useState({
+    company_name: '',
+    hr_name: '',
+    email: '',
+    phone_number: '',
+    whatsapp_number: '',
+    notes: '',
+  });
   const [busyWhitelistId, setBusyWhitelistId] = useState('');
+
+  // Email Logs Filter
+  const [emailChannelFilter, setEmailChannelFilter] = useState('all'); // 'all' | 'resend' | 'gmail' | 'whatsapp'
 
   // Fetch Now State
   const [fetchingChannel, setFetchingChannel] = useState('');
+  const [linkedInPostPreset, setLinkedInPostPreset] = useState('general');
+  const [linkedInCustomSearchUrl, setLinkedInCustomSearchUrl] = useState('');
 
   // Proposal Modal State
   const [proposalModal, setProposalModal] = useState({
@@ -122,6 +160,16 @@ export default function AdminLinkedInOutreachPage() {
       setWhitelist(whitelistRows);
       setEmailLogs(emailRows);
       setSettings(settingsRow);
+
+      if (!hasResolvedInitialFilterRef.current) {
+        hasResolvedInitialFilterRef.current = true;
+        const pendingRows = leadsRows.filter((l) => l.review_status === 'pending_review');
+        const contactableRows = pendingRows.filter(hasAnyLeadContact);
+        if (contactableRows.length === 0 && pendingRows.length > 0) {
+          setReviewFilter('all');
+        }
+      }
+
       if (settingsRow) {
         setTemplateForm({
           auto_send_proposals: Boolean(settingsRow.auto_send_proposals),
@@ -144,24 +192,38 @@ export default function AdminLinkedInOutreachPage() {
     loadAll();
   }, [loadAll]);
 
+  const cooldownDays = Number(settings?.cooldown_days ?? 7);
+
+  const followupDueMap = useMemo(() => {
+    const map = new Map();
+    for (const entry of whitelist) {
+      map.set(entry.id, isFollowupDue(entry, cooldownDays));
+    }
+    return map;
+  }, [whitelist, cooldownDays]);
+
   const stats = useMemo(() => {
     const pendingLeads = leads.filter((l) => l.review_status === 'pending_review');
     const pendingWithEmail = pendingLeads.filter((l) => Boolean(l.primary_email));
-    const pendingWithPhone = pendingLeads.filter(
-      (l) => Boolean(l.primary_phone || l.whatsapp_number || (Array.isArray(l.extracted_phones) && l.extracted_phones.length > 0)),
-    );
+    const pendingWithPhone = pendingLeads.filter(hasPhoneOrWhatsapp);
+    const pendingWithContact = pendingLeads.filter(hasAnyLeadContact);
+    const pendingNoContact = pendingLeads.filter((l) => !hasAnyLeadContact(l));
     const whitelistedActive = whitelist.filter((w) => w.status === 'whitelisted');
+    const followupDueCount = whitelistedActive.filter((w) => followupDueMap.get(w.id)?.due).length;
     const sentEmails = emailLogs.filter((e) => e.send_status === 'sent');
     const trackedJobs = whitelistedActive.reduce((sum, w) => sum + Number(w.jobs_detected_count || 0), 0);
     return {
       pendingTotal: pendingLeads.length,
       pendingWithEmail: pendingWithEmail.length,
       pendingWithPhone: pendingWithPhone.length,
+      pendingWithContact: pendingWithContact.length,
+      pendingNoContact: pendingNoContact.length,
       whitelistedCount: whitelistedActive.length,
+      followupDueCount,
       sentCount: sentEmails.length,
       trackedJobs,
     };
-  }, [leads, whitelist, emailLogs]);
+  }, [leads, whitelist, emailLogs, followupDueMap]);
 
   const filteredLeads = useMemo(() => {
     const term = reviewSearch.trim().toLowerCase();
@@ -172,15 +234,10 @@ export default function AdminLinkedInOutreachPage() {
         if (lead.review_status !== 'published_to_site') return false;
       } else {
         if (lead.review_status !== 'pending_review') return false;
+        if (reviewFilter === 'has_contact' && !hasAnyLeadContact(lead)) return false;
         if (reviewFilter === 'has_email' && !lead.primary_email) return false;
-        if (
-          reviewFilter === 'has_phone' &&
-          !lead.primary_phone &&
-          !lead.whatsapp_number &&
-          !(Array.isArray(lead.extracted_phones) && lead.extracted_phones.length > 0)
-        ) {
-          return false;
-        }
+        if (reviewFilter === 'has_phone' && !hasPhoneOrWhatsapp(lead)) return false;
+        if (reviewFilter === 'no_contact' && hasAnyLeadContact(lead)) return false;
         if (reviewFilter === 'no_email' && Boolean(lead.primary_email)) return false;
         if (reviewFilter === 'linkedin_posts' && lead.source_kind !== 'linkedin_post') return false;
         if (reviewFilter === 'linkedin_jobs' && lead.source_kind !== 'linkedin_job') return false;
@@ -213,16 +270,37 @@ export default function AdminLinkedInOutreachPage() {
     return filteredLeads.slice(start, start + PAGE_SIZE);
   }, [filteredLeads, safeReviewPage]);
 
+  const selectedLeadSet = useMemo(() => new Set(selectedLeadIds), [selectedLeadIds]);
+
   const filteredWhitelist = useMemo(() => {
     const term = whitelistSearch.trim().toLowerCase();
     return whitelist.filter((entry) => {
       if (whitelistStatusFilter !== 'all' && entry.status !== whitelistStatusFilter) return false;
+      if (whitelistReplyFilter === 'followup_due') {
+        if (!followupDueMap.get(entry.id)?.due) return false;
+      } else if (whitelistReplyFilter !== 'all') {
+        if ((entry.reply_status || 'awaiting_reply') !== whitelistReplyFilter) return false;
+      }
       if (!term) return true;
       return `${entry.company_name} ${entry.hr_name || ''} ${entry.email || ''} ${entry.phone_number || ''} ${entry.whatsapp_number || ''} ${entry.reply_status} ${entry.notes || ''}`
         .toLowerCase()
         .includes(term);
     });
-  }, [whitelist, whitelistStatusFilter, whitelistSearch]);
+  }, [whitelist, whitelistStatusFilter, whitelistReplyFilter, whitelistSearch, followupDueMap]);
+
+  const filteredEmailLogs = useMemo(() => {
+    if (emailChannelFilter === 'all') return emailLogs;
+    return emailLogs.filter((log) => {
+      if (emailChannelFilter === 'whatsapp') return log.channel === 'whatsapp';
+      if (emailChannelFilter === 'gmail') {
+        return log.channel !== 'whatsapp' && (log.resend_email_id === 'gmail_app' || log.resend_email_id === 'gmail_web');
+      }
+      if (emailChannelFilter === 'resend') {
+        return log.channel !== 'whatsapp' && log.resend_email_id !== 'gmail_app' && log.resend_email_id !== 'gmail_web';
+      }
+      return true;
+    });
+  }, [emailLogs, emailChannelFilter]);
 
   const leadsByWhitelistId = useMemo(() => {
     const map = new Map();
@@ -249,21 +327,122 @@ export default function AdminLinkedInOutreachPage() {
       setActionError('Admin session required to fetch LinkedIn leads.');
       return;
     }
+    if (channel === 'linkedin_posts' && linkedInPostPreset === 'custom' && !linkedInCustomSearchUrl.trim()) {
+      setActionError('Paste a LinkedIn content search URL (past 24h) or choose another preset.');
+      return;
+    }
     setFetchingChannel(channel);
     setNotice('');
     setActionError('');
     try {
-      const data = await fetchExternalJobsBySource(session.access_token, channel, { preset: 'general' });
+      const fetchOptions =
+        channel === 'linkedin_posts'
+          ? { preset: linkedInPostPreset, customSearchUrl: linkedInCustomSearchUrl.trim() }
+          : undefined;
+      const data = await fetchExternalJobsBySource(session.access_token, channel, fetchOptions);
       const fetchedJobs = Array.isArray(data?.jobs) ? data.jobs : [];
       const res = await saveFetchedLinkedInJobsAsLeads(fetchedJobs, session.access_token);
-      setNotice(
-        `${channel === 'linkedin_posts' ? 'LinkedIn Posts' : 'LinkedIn Jobs'}: fetched ${res.fetched}, saved ${res.savedPendingReview} for first-time review, matched ${res.matchedWhitelisted} whitelisted (${res.proposalsSent} emailed), skipped ${res.skippedDuplicates} duplicates.`,
-      );
+
+      const channelLabel = channel === 'linkedin_posts' ? 'LinkedIn Posts' : 'LinkedIn Jobs';
+      const warningParts = [
+        data?.linkedin_fetch_warning,
+        data?.filters_applied?.apify_posts_error,
+        data?.filters_applied?.apify_jobs_error,
+      ].filter(Boolean);
+      const errorNote = res.insertErrors > 0 ? ` (${res.insertErrors} failed to save)` : '';
+      const summaryMsg = `${channelLabel}: fetched ${res.fetched}, saved ${res.savedPendingReview} for first-time review, matched ${res.matchedWhitelisted} whitelisted (${res.proposalsSent} emailed), skipped ${res.skippedDuplicates} duplicates${errorNote}.`;
+      setNotice(warningParts.length > 0 ? `${summaryMsg} Note: ${warningParts.join(' | ')}` : summaryMsg);
       await loadAll();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not fetch LinkedIn leads.');
     } finally {
       setFetchingChannel('');
+    }
+  };
+
+  const handleReextractContacts = async () => {
+    const pendingLeads = leads.filter((l) => l.review_status === 'pending_review');
+    if (pendingLeads.length === 0) return;
+    setReextracting(true);
+    setNotice('');
+    setActionError('');
+    try {
+      const res = await reextractPendingLeadsContacts(pendingLeads);
+      setNotice(
+        `Scanned ${res.scanned} pending leads: updated ${res.updatedCount} leads (${res.newContactsFound} new email/phone contacts found).`,
+      );
+      await loadAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not re-extract contacts.');
+    } finally {
+      setReextracting(false);
+    }
+  };
+
+  const toggleSelectLead = (leadId) => {
+    setSelectedLeadIds((curr) => (curr.includes(leadId) ? curr.filter((id) => id !== leadId) : [...curr, leadId]));
+  };
+
+  const handleSelectPageLeads = () => {
+    const pageIds = pageLeads.map((l) => l.id);
+    setSelectedLeadIds((curr) => [...new Set([...curr, ...pageIds])]);
+  };
+
+  const handleSelectNoContactLeads = () => {
+    const noContactIds = filteredLeads.filter((l) => !hasAnyLeadContact(l)).map((l) => l.id);
+    setSelectedLeadIds(noContactIds);
+  };
+
+  const handleBulkIgnoreSelected = async () => {
+    if (selectedLeadIds.length === 0) return;
+    if (!window.confirm(`Ignore ${selectedLeadIds.length} selected lead(s) and move them out of First-Time Review?`)) {
+      return;
+    }
+    setBulkBusy(true);
+    setNotice('');
+    setActionError('');
+    try {
+      const res = await bulkIgnoreLeads(selectedLeadIds);
+      setSelectedLeadIds([]);
+      setNotice(`Ignored ${res.updatedCount} lead(s).`);
+      await loadAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not bulk-ignore leads.');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkPublishSelected = async () => {
+    const targetLeads = leads.filter((l) => selectedLeadSet.has(l.id) && !l.published_job_id);
+    if (targetLeads.length === 0) return;
+    if (
+      !window.confirm(
+        `Publish ${targetLeads.length} selected lead(s) to JobsInVizag.in? Each lead will run SEO optimization before publishing.`,
+      )
+    ) {
+      return;
+    }
+    setBulkBusy(true);
+    setNotice('');
+    setActionError('');
+    try {
+      const res = await bulkPublishLeadsToSite(session?.access_token, targetLeads, {
+        status: 'published',
+        runSeo: true,
+      });
+      setSelectedLeadIds([]);
+      setNotice(
+        `Published ${res.published} lead(s) to JobsInVizag.in${res.failed > 0 ? ` (${res.failed} failed)` : ''}.`,
+      );
+      if (res.errors.length > 0) {
+        setActionError(res.errors.slice(0, 3).join(' | '));
+      }
+      await loadAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not bulk-publish leads.');
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -388,7 +567,9 @@ export default function AdminLinkedInOutreachPage() {
       });
       setProposalModal((prev) => ({ ...prev, open: false }));
       setNotice(`Opened Gmail for ${toEmail} (${companyName}) and saved contact to your tracker.`);
-      await loadAll();
+      window.setTimeout(() => {
+        void loadAll();
+      }, 350);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Opened Gmail, but failed logging contact.');
     }
@@ -419,7 +600,9 @@ export default function AdminLinkedInOutreachPage() {
       });
       setProposalModal((prev) => ({ ...prev, open: false }));
       setNotice(`Opened WhatsApp for ${toPhone} (${companyName}) and logged outreach in your tracker.`);
-      await loadAll();
+      window.setTimeout(() => {
+        void loadAll();
+      }, 350);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Opened WhatsApp, but failed logging outreach.');
     }
@@ -542,10 +725,47 @@ export default function AdminLinkedInOutreachPage() {
       const updated = await updateWhitelistEntry(entryId, patch);
       setWhitelist((curr) => curr.map((w) => (w.id === updated.id ? updated : w)));
       if (successMsg) setNotice(successMsg);
+      return updated;
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not update company.');
+      return null;
     } finally {
       setBusyWhitelistId('');
+    }
+  };
+
+  const openEditWhitelist = (entry) => {
+    if (editingWhitelistId === entry.id) {
+      setEditingWhitelistId('');
+      return;
+    }
+    setEditingWhitelistId(entry.id);
+    setWhitelistEditForm({
+      company_name: entry.company_name || '',
+      hr_name: entry.hr_name || '',
+      email: entry.email || '',
+      phone_number: entry.phone_number || '',
+      whatsapp_number: entry.whatsapp_number || '',
+      notes: entry.notes || '',
+    });
+  };
+
+  const handleSaveWhitelistEdit = async (event, entry) => {
+    event.preventDefault();
+    const updated = await handleWhitelistPatch(
+      entry.id,
+      {
+        company_name: whitelistEditForm.company_name,
+        hr_name: whitelistEditForm.hr_name,
+        email: whitelistEditForm.email,
+        phone_number: whitelistEditForm.phone_number,
+        whatsapp_number: whitelistEditForm.whatsapp_number,
+        notes: whitelistEditForm.notes,
+      },
+      `Saved contact details & notes for ${whitelistEditForm.company_name || entry.company_name}.`,
+    );
+    if (updated) {
+      setEditingWhitelistId('');
     }
   };
 
@@ -583,12 +803,20 @@ export default function AdminLinkedInOutreachPage() {
           <p className="mt-1 text-2xl font-black text-blue-700">{stats.pendingTotal}</p>
         </div>
         <div className="rounded-2xl border border-emerald-200 bg-white p-3.5 shadow-sm">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Leads With Email</p>
-          <p className="mt-1 text-2xl font-black text-emerald-700">{stats.pendingWithEmail}</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Contactable Leads</p>
+          <p className="mt-1 text-2xl font-black text-emerald-700">{stats.pendingWithContact}</p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            {stats.pendingWithEmail} mail · {stats.pendingWithPhone} phone/WA
+          </p>
         </div>
         <div className="rounded-2xl border border-cyan-200 bg-white p-3.5 shadow-sm">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Whitelisted</p>
           <p className="mt-1 text-2xl font-black text-cyan-700">{stats.whitelistedCount}</p>
+          {stats.followupDueCount > 0 ? (
+            <p className="mt-0.5 text-[11px] font-semibold text-amber-700">
+              {stats.followupDueCount} follow-up due
+            </p>
+          ) : null}
         </div>
         <div className="rounded-2xl border border-indigo-200 bg-white p-3.5 shadow-sm">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Tracked Jobs</p>
@@ -600,33 +828,70 @@ export default function AdminLinkedInOutreachPage() {
         </div>
       </section>
 
-      {/* Fetch & DNS Hint Bar */}
-      <section className="mb-6 flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <h2 className="text-sm font-bold text-slate-900">Fetch New LinkedIn Leads (Manual Send Mail Mode)</h2>
-          <p className="mt-0.5 text-xs text-slate-600">
-            Extracts Mail IDs, Phone/WhatsApp numbers, HR names, company names &amp; job descriptions for reference.
-            No automatic emails are sent—click <strong>Send Mail</strong> whenever you want to reach out.
-          </p>
+      {/* Fetch & Preset Bar */}
+      <section className="mb-6 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-slate-900">Fetch New LinkedIn Leads (Manual Send Mail Mode)</h2>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Extracts Mail IDs, Phone/WhatsApp numbers, HR names, company names &amp; job descriptions for reference.
+              No automatic emails are sent—click <strong>Send in Gmail</strong> or <strong>Send WhatsApp</strong> whenever you want to reach out.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+            <div className="w-full sm:w-52">
+              <label htmlFor="outreach-linkedin-preset" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Posts Preset
+              </label>
+              <select
+                id="outreach-linkedin-preset"
+                value={linkedInPostPreset}
+                onChange={(e) => setLinkedInPostPreset(e.target.value)}
+                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-800 outline-none focus:border-cyan-500 sm:text-xs"
+              >
+                {LINKEDIN_POST_PRESET_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+              <button
+                type="button"
+                disabled={Boolean(fetchingChannel)}
+                onClick={() => handleFetchLinkedInLeads('linkedin_posts')}
+                className="min-h-11 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-indigo-700 disabled:opacity-50 sm:px-4"
+              >
+                {fetchingChannel === 'linkedin_posts' ? 'Fetching Posts…' : 'Fetch LinkedIn Posts'}
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(fetchingChannel)}
+                onClick={() => handleFetchLinkedInLeads('linkedin_jobs')}
+                className="min-h-11 rounded-xl bg-sky-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-sky-700 disabled:opacity-50 sm:px-4"
+              >
+                {fetchingChannel === 'linkedin_jobs' ? 'Fetching Jobs…' : 'Fetch LinkedIn Jobs'}
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={Boolean(fetchingChannel)}
-            onClick={() => handleFetchLinkedInLeads('linkedin_posts')}
-            className="min-h-11 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {fetchingChannel === 'linkedin_posts' ? 'Fetching Posts…' : 'Fetch LinkedIn Posts'}
-          </button>
-          <button
-            type="button"
-            disabled={Boolean(fetchingChannel)}
-            onClick={() => handleFetchLinkedInLeads('linkedin_jobs')}
-            className="min-h-11 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-sky-700 disabled:opacity-50"
-          >
-            {fetchingChannel === 'linkedin_jobs' ? 'Fetching Jobs…' : 'Fetch LinkedIn Jobs'}
-          </button>
-        </div>
+
+        {linkedInPostPreset === 'custom' ? (
+          <div className="mt-3">
+            <label htmlFor="outreach-custom-linkedin-url" className="block text-xs font-semibold text-slate-700">
+              Custom LinkedIn Content Search URL (past 24h filter recommended)
+            </label>
+            <input
+              id="outreach-custom-linkedin-url"
+              type="url"
+              value={linkedInCustomSearchUrl}
+              onChange={(e) => setLinkedInCustomSearchUrl(e.target.value)}
+              placeholder="https://www.linkedin.com/search/results/content/?keywords=..."
+              className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100 sm:text-sm"
+            />
+          </div>
+        ) : null}
       </section>
 
       {loadError ? (
@@ -646,10 +911,15 @@ export default function AdminLinkedInOutreachPage() {
       ) : null}
 
       {/* Primary Navigation Tabs */}
-      <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="LinkedIn outreach sections">
+      <div className="mb-5 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap" role="tablist" aria-label="LinkedIn outreach sections">
         {[
           { id: 'review', label: `First-Time Review (${stats.pendingTotal})` },
-          { id: 'whitelist', label: `Saved HR Contacts & Tracker (${stats.whitelistedCount})` },
+          {
+            id: 'whitelist',
+            label: `Saved HR Contacts & Tracker (${stats.whitelistedCount})${
+              stats.followupDueCount > 0 ? ` · ${stats.followupDueCount} Due` : ''
+            }`,
+          },
           { id: 'emails', label: `Sent Mails & Templates (${emailLogs.length})` },
         ].map((tab) => {
           const active = activeTab === tab.id;
@@ -660,7 +930,7 @@ export default function AdminLinkedInOutreachPage() {
               role="tab"
               aria-selected={active}
               onClick={() => setActiveTab(tab.id)}
-              className={`min-h-11 rounded-2xl border px-4 py-2 text-xs font-bold transition ${
+              className={`min-h-11 shrink-0 whitespace-nowrap rounded-2xl border px-4 py-2 text-xs font-bold transition ${
                 active
                   ? 'border-cyan-600 bg-cyan-600 text-white'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -681,58 +951,127 @@ export default function AdminLinkedInOutreachPage() {
       {/* TAB 1: FIRST-TIME REVIEW QUEUE */}
       {!loading && activeTab === 'review' ? (
         <section>
-          <div className="mb-4 flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
-            <div className="flex flex-wrap gap-2">
-              {[
-                { id: 'has_email', label: `Has Mail (${stats.pendingWithEmail})` },
-                { id: 'has_phone', label: `Phone / WA (${stats.pendingWithPhone})` },
-                { id: 'all', label: `All Pending (${stats.pendingTotal})` },
-                { id: 'no_email', label: 'No Mail ID' },
-                { id: 'linkedin_posts', label: 'Posts' },
-                { id: 'linkedin_jobs', label: 'Jobs' },
-                { id: 'published_to_site', label: 'Published' },
-                { id: 'ignored', label: 'Ignored / Blocked' },
-              ].map((pill) => (
+          <div className="mb-4 flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+              <div className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap">
+                {[
+                  { id: 'has_contact', label: `Ready to Contact (${stats.pendingWithContact})` },
+                  { id: 'has_email', label: `Has Mail (${stats.pendingWithEmail})` },
+                  { id: 'has_phone', label: `Phone / WA (${stats.pendingWithPhone})` },
+                  { id: 'all', label: `All Pending (${stats.pendingTotal})` },
+                  { id: 'no_contact', label: `No Contact (${stats.pendingNoContact})` },
+                  { id: 'no_email', label: 'No Mail ID' },
+                  { id: 'linkedin_posts', label: 'Posts' },
+                  { id: 'linkedin_jobs', label: 'Jobs' },
+                  { id: 'published_to_site', label: 'Published' },
+                  { id: 'ignored', label: 'Ignored / Blocked' },
+                ].map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => {
+                      setReviewFilter(pill.id);
+                      setReviewPage(1);
+                      setSelectedLeadIds([]);
+                    }}
+                    className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                      reviewFilter === pill.id
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+                <div className="w-full sm:w-64">
+                  <label htmlFor="review-search-input" className="block text-xs font-semibold text-slate-700">
+                    Search leads
+                  </label>
+                  <input
+                    id="review-search-input"
+                    type="search"
+                    value={reviewSearch}
+                    onChange={(e) => {
+                      setReviewSearch(e.target.value);
+                      setReviewPage(1);
+                    }}
+                    placeholder="Email, company, role, keyword..."
+                    className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100 sm:text-sm"
+                  />
+                </div>
                 <button
-                  key={pill.id}
                   type="button"
-                  onClick={() => {
-                    setReviewFilter(pill.id);
-                    setReviewPage(1);
-                  }}
-                  className={`min-h-11 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                    reviewFilter === pill.id
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                  }`}
+                  disabled={reextracting || stats.pendingTotal === 0}
+                  onClick={handleReextractContacts}
+                  className="min-h-11 w-full rounded-xl border border-cyan-300 bg-cyan-50 px-3.5 py-2 text-xs font-bold text-cyan-900 hover:bg-cyan-100 disabled:opacity-40 sm:w-auto"
                 >
-                  {pill.label}
+                  {reextracting ? 'Re-extracting…' : 'Re-extract Contacts'}
                 </button>
-              ))}
+              </div>
             </div>
 
-            <div className="w-full lg:max-w-xs">
-              <label htmlFor="review-search-input" className="block text-xs font-semibold text-slate-700">
-                Search leads
-              </label>
-              <input
-                id="review-search-input"
-                type="search"
-                value={reviewSearch}
-                onChange={(e) => {
-                  setReviewSearch(e.target.value);
-                  setReviewPage(1);
-                }}
-                placeholder="Email, company, role, keyword..."
-                className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
-              />
-            </div>
+            {filteredLeads.length > 0 && reviewFilter !== 'ignored' && reviewFilter !== 'published_to_site' ? (
+              <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={handleSelectPageLeads}
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 sm:min-h-9 sm:rounded-lg sm:px-2.5 sm:py-1"
+                  >
+                    Select Page ({pageLeads.length})
+                  </button>
+                  {stats.pendingNoContact > 0 ? (
+                    <button
+                      type="button"
+                      onClick={handleSelectNoContactLeads}
+                      className="min-h-11 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100 sm:min-h-9 sm:rounded-lg sm:px-2.5 sm:py-1"
+                    >
+                      Select No-Contact ({filteredLeads.filter((l) => !hasAnyLeadContact(l)).length})
+                    </button>
+                  ) : null}
+                  {selectedLeadIds.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLeadIds([])}
+                      className="min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-100 sm:min-h-9 sm:rounded-lg sm:px-2.5 sm:py-1"
+                    >
+                      Clear ({selectedLeadIds.length})
+                    </button>
+                  ) : null}
+                </div>
+
+                {selectedLeadIds.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+                    <span className="col-span-2 text-xs font-bold text-slate-700 sm:col-span-1">{selectedLeadIds.length} selected</span>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={handleBulkPublishSelected}
+                      className="min-h-11 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50 sm:min-h-9 sm:rounded-lg sm:py-1.5"
+                    >
+                      {bulkBusy ? 'Working…' : 'Publish Selected'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={handleBulkIgnoreSelected}
+                      className="min-h-11 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50 sm:min-h-9 sm:rounded-lg sm:py-1.5"
+                    >
+                      {bulkBusy ? 'Working…' : 'Ignore Selected'}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           {pageLeads.length === 0 ? (
             <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-              No LinkedIn leads match this filter yet. Click <strong>Fetch LinkedIn Posts</strong> or wait for the
-              daily automation run.
+              No LinkedIn leads match this filter yet. Try switching to <strong>All Pending ({stats.pendingTotal})</strong>{' '}
+              or click <strong>Fetch LinkedIn Posts</strong>.
             </div>
           ) : (
             <ul className="space-y-4">
@@ -741,7 +1080,9 @@ export default function AdminLinkedInOutreachPage() {
                   key={lead.id}
                   lead={lead}
                   settings={settings}
-                  busy={busyLeadId === lead.id}
+                  busy={busyLeadId === lead.id || bulkBusy}
+                  selected={selectedLeadSet.has(lead.id)}
+                  onToggleSelect={toggleSelectLead}
                   onSaveEdits={handleSaveLeadEdits}
                   onOpenProposalModal={openProposalModalForLead}
                   onQuickGmail={handleGmailOutreachLog}
@@ -786,56 +1127,91 @@ export default function AdminLinkedInOutreachPage() {
       {/* TAB 2: WHITELISTED COMPANIES & TRACKED JOBS */}
       {!loading && activeTab === 'whitelist' ? (
         <section>
-          <div className="mb-4 flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between">
-            <div className="flex flex-wrap gap-2">
-              {[
-                { id: 'whitelisted', label: 'Whitelisted' },
-                { id: 'paused', label: 'Paused' },
-                { id: 'blocked', label: 'Blocked' },
-                { id: 'all', label: 'All' },
-              ].map((pill) => (
+          <div className="mb-4 flex flex-col gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+              <div className="flex gap-2 overflow-x-auto pb-1 sm:flex-wrap">
+                {[
+                  { id: 'whitelisted', label: 'Whitelisted' },
+                  { id: 'paused', label: 'Paused' },
+                  { id: 'blocked', label: 'Blocked' },
+                  { id: 'all', label: 'All' },
+                ].map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setWhitelistStatusFilter(pill.id)}
+                    className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+                      whitelistStatusFilter === pill.id
+                        ? 'border-cyan-600 bg-cyan-600 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
                 <button
-                  key={pill.id}
                   type="button"
-                  onClick={() => setWhitelistStatusFilter(pill.id)}
-                  className={`min-h-11 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
-                    whitelistStatusFilter === pill.id
-                      ? 'border-cyan-600 bg-cyan-600 text-white'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  onClick={() => {
+                    setWhitelistStatusFilter('whitelisted');
+                    setWhitelistReplyFilter((curr) => (curr === 'followup_due' ? 'all' : 'followup_due'));
+                  }}
+                  className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-bold ${
+                    whitelistReplyFilter === 'followup_due'
+                      ? 'border-amber-600 bg-amber-600 text-white'
+                      : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
                   }`}
                 >
-                  {pill.label}
+                  Follow-up Due ({stats.followupDueCount})
                 </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="w-full lg:w-64">
-                <label htmlFor="whitelist-search-input" className="block text-xs font-semibold text-slate-700">
-                  Search company, HR, mail or phone
-                </label>
-                <input
-                  id="whitelist-search-input"
-                  type="search"
-                  value={whitelistSearch}
-                  onChange={(e) => setWhitelistSearch(e.target.value)}
-                  placeholder="Company, HR, email, mobile..."
-                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
-                />
               </div>
-              <button
-                type="button"
-                disabled={filteredWhitelist.length === 0}
-                onClick={handleExportContactsCsv}
-                className="min-h-11 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-40"
-              >
-                Export Contacts CSV
-              </button>
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+                <div className="w-full sm:w-auto">
+                  <label htmlFor="whitelist-reply-filter" className="block text-xs font-semibold text-slate-700">
+                    Reply Filter
+                  </label>
+                  <select
+                    id="whitelist-reply-filter"
+                    value={whitelistReplyFilter}
+                    onChange={(e) => setWhitelistReplyFilter(e.target.value)}
+                    className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-800 sm:w-auto sm:text-xs"
+                  >
+                    <option value="all">All Reply States</option>
+                    <option value="followup_due">Follow-up Due Only ({stats.followupDueCount})</option>
+                    {REPLY_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="w-full sm:w-64">
+                  <label htmlFor="whitelist-search-input" className="block text-xs font-semibold text-slate-700">
+                    Search company, HR, mail or phone
+                  </label>
+                  <input
+                    id="whitelist-search-input"
+                    type="search"
+                    value={whitelistSearch}
+                    onChange={(e) => setWhitelistSearch(e.target.value)}
+                    placeholder="Company, HR, email, mobile..."
+                    className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base outline-none focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100 sm:text-sm"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={filteredWhitelist.length === 0}
+                  onClick={handleExportContactsCsv}
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-40 sm:w-auto"
+                >
+                  Export Contacts CSV
+                </button>
+              </div>
             </div>
           </div>
 
           {filteredWhitelist.length === 0 ? (
             <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-              No companies in this list yet. Whitelist a lead from the <strong>First-Time Review</strong> tab.
+              No companies match these filters yet. Whitelist a lead from the <strong>First-Time Review</strong> tab or clear your reply filter.
             </div>
           ) : (
             <ul className="space-y-3">
@@ -843,8 +1219,9 @@ export default function AdminLinkedInOutreachPage() {
                 const trackedJobs = leadsByWhitelistId.get(entry.id) || [];
                 const sentHistory = emailsByWhitelistId.get(entry.id) || [];
                 const isExpanded = expandedWhitelistId === entry.id;
-                const cooldownDays = Number(settings?.cooldown_days ?? 7);
+                const isEditing = editingWhitelistId === entry.id;
                 const inCooldown = isWithinCooldown(entry.last_proposal_sent_at, cooldownDays);
+                const followupState = followupDueMap.get(entry.id);
                 const isBusy = busyWhitelistId === entry.id;
 
                 return (
@@ -859,7 +1236,7 @@ export default function AdminLinkedInOutreachPage() {
                             </span>
                           ) : null}
                           {entry.email ? (
-                            <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-900">
+                            <span className="max-w-full break-all rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-900">
                               {entry.email}
                             </span>
                           ) : null}
@@ -881,8 +1258,13 @@ export default function AdminLinkedInOutreachPage() {
                               WA: {entry.whatsapp_number} ↗
                             </a>
                           ) : null}
+                          {followupState?.due ? (
+                            <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                              {FOLLOWUP_REASON_LABEL[followupState.reason] || 'Follow-up due'}
+                            </span>
+                          ) : null}
                           {inCooldown ? (
-                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                            <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
                               {cooldownDays}d Cooldown Active
                             </span>
                           ) : null}
@@ -898,9 +1280,14 @@ export default function AdminLinkedInOutreachPage() {
                           <span>Last job: {formatDateTime(entry.last_job_detected_at)}</span>
                           <span>Last emailed: {formatDateTime(entry.last_proposal_sent_at)}</span>
                         </div>
+                        {entry.notes ? (
+                          <p className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-700">
+                            <strong className="text-slate-900">Notes:</strong> {entry.notes}
+                          </p>
+                        ) : null}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-col gap-2 lg:items-end">
                         <select
                           aria-label={`Reply status for ${entry.company_name}`}
                           value={entry.reply_status || 'awaiting_reply'}
@@ -912,7 +1299,7 @@ export default function AdminLinkedInOutreachPage() {
                               `Updated reply status for ${entry.company_name}.`,
                             )
                           }
-                          className="h-11 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800"
+                          className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-800 sm:w-auto sm:text-xs"
                         >
                           {REPLY_STATUS_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
@@ -921,6 +1308,7 @@ export default function AdminLinkedInOutreachPage() {
                           ))}
                         </select>
 
+                        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
                         {entry.status === 'whitelisted' ? (
                           <>
                             {entry.email ? (
@@ -972,7 +1360,7 @@ export default function AdminLinkedInOutreachPage() {
                                     channel: 'gmail_app',
                                   });
                                 }}
-                                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-rose-600 px-3.5 py-2 text-center text-xs font-bold text-white hover:bg-rose-700"
                               >
                                 Gmail ↗
                               </a>
@@ -1012,7 +1400,7 @@ export default function AdminLinkedInOutreachPage() {
                                       messageText: waMessage,
                                     })
                                   }
-                                  className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#25D366] px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-[#1ebe5d]"
+                                  className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#25D366] px-3.5 py-2 text-center text-xs font-bold text-slate-950 hover:bg-[#1ebe5d]"
                                 >
                                   Send WhatsApp ↗
                                 </a>
@@ -1046,13 +1434,114 @@ export default function AdminLinkedInOutreachPage() {
 
                         <button
                           type="button"
+                          onClick={() => openEditWhitelist(entry)}
+                          className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          {isEditing ? 'Cancel Edit' : 'Edit / Notes'}
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={() => setExpandedWhitelistId(isExpanded ? '' : entry.id)}
-                          className="min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                          className="col-span-2 min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 sm:col-span-1"
                         >
                           {isExpanded ? 'Hide Tracker' : `History (${trackedJobs.length} jobs · ${sentHistory.length} mails)`}
                         </button>
+                        </div>
                       </div>
                     </div>
+
+                    {isEditing ? (
+                      <form
+                        onSubmit={(e) => handleSaveWhitelistEdit(e, entry)}
+                        className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-3"
+                      >
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Company Name
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={whitelistEditForm.company_name}
+                            onChange={(e) => setWhitelistEditForm((f) => ({ ...f, company_name: e.target.value }))}
+                            className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-base sm:h-10 sm:text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            HR / Contact Name
+                          </label>
+                          <input
+                            type="text"
+                            value={whitelistEditForm.hr_name}
+                            onChange={(e) => setWhitelistEditForm((f) => ({ ...f, hr_name: e.target.value }))}
+                            className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-base sm:h-10 sm:text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Email ID
+                          </label>
+                          <input
+                            type="email"
+                            value={whitelistEditForm.email}
+                            onChange={(e) => setWhitelistEditForm((f) => ({ ...f, email: e.target.value }))}
+                            className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-base sm:h-10 sm:text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Phone Number
+                          </label>
+                          <input
+                            type="tel"
+                            value={whitelistEditForm.phone_number}
+                            onChange={(e) => setWhitelistEditForm((f) => ({ ...f, phone_number: e.target.value }))}
+                            className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-base sm:h-10 sm:text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            WhatsApp Number
+                          </label>
+                          <input
+                            type="tel"
+                            value={whitelistEditForm.whatsapp_number}
+                            onChange={(e) => setWhitelistEditForm((f) => ({ ...f, whatsapp_number: e.target.value }))}
+                            className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-base sm:h-10 sm:text-xs"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 lg:col-span-3">
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Recruiter / Outreach Notes
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={whitelistEditForm.notes}
+                            onChange={(e) => setWhitelistEditForm((f) => ({ ...f, notes: e.target.value }))}
+                            placeholder="Call outcome, preferred hiring channel, follow-up reminder..."
+                            className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-base sm:p-2.5 sm:text-xs"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 sm:col-span-2 sm:flex sm:flex-wrap lg:col-span-3">
+                          <button
+                            type="submit"
+                            disabled={isBusy}
+                            className="min-h-11 rounded-xl bg-cyan-600 px-4 py-2 text-xs font-bold text-white hover:bg-cyan-700 disabled:opacity-50"
+                          >
+                            Save Contact &amp; Notes
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingWhitelistId('')}
+                            className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    ) : null}
 
                     {isExpanded ? (
                       <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 md:grid-cols-2">
@@ -1146,53 +1635,84 @@ export default function AdminLinkedInOutreachPage() {
       {!loading && activeTab === 'emails' ? (
         <section className="grid gap-6 lg:grid-cols-2">
           <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-            <h2 className="text-base font-black text-slate-950">Recent Proposal Email Activity</h2>
+            <h2 className="text-base font-black text-slate-950">Recent Outreach Activity</h2>
             <p className="mt-0.5 text-xs text-slate-600">
-              All proposals and automated follow-ups sent from <strong>kiran@jobsinvizag.in</strong>.
+              Proposals, manual Gmail outreach, and WhatsApp messages logged from <strong>kiran@jobsinvizag.in</strong>.
             </p>
 
-            {emailLogs.length === 0 ? (
+            <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1 sm:flex-wrap">
+              {[
+                { id: 'all', label: `All (${emailLogs.length})` },
+                { id: 'resend', label: 'Resend Server' },
+                { id: 'gmail', label: 'Manual Gmail' },
+                { id: 'whatsapp', label: 'WhatsApp' },
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setEmailChannelFilter(pill.id)}
+                  className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold sm:min-h-9 sm:rounded-lg sm:px-2.5 sm:py-1 ${
+                    emailChannelFilter === pill.id
+                      ? 'border-cyan-600 bg-cyan-600 text-white'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+
+            {filteredEmailLogs.length === 0 ? (
               <p className="mt-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                No proposal emails logged yet.
+                No outreach messages match this filter yet.
               </p>
             ) : (
               <ul className="mt-4 max-h-[640px] space-y-2.5 overflow-y-auto pr-1">
-                {emailLogs.map((log) => (
-                  <li key={log.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                            log.send_status === 'sent'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : log.send_status === 'failed'
-                                ? 'bg-rose-100 text-rose-800'
-                                : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {log.send_status}
-                        </span>
-                        {log.channel === 'whatsapp' ? (
-                          <span className="rounded-full bg-[#25D366]/20 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-900">
-                            WhatsApp
+                {filteredEmailLogs.map((log) => {
+                  const providerBadge =
+                    log.channel === 'whatsapp'
+                      ? { label: 'WhatsApp', cls: 'bg-[#25D366]/20 text-emerald-900' }
+                      : log.resend_email_id === 'gmail_app'
+                        ? { label: 'Gmail App', cls: 'bg-rose-100 text-rose-800' }
+                        : log.resend_email_id === 'gmail_web'
+                          ? { label: 'Gmail Web', cls: 'bg-rose-100 text-rose-800' }
+                          : { label: 'Resend', cls: 'bg-cyan-100 text-cyan-900' };
+
+                  return (
+                    <li key={log.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              log.send_status === 'sent'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : log.send_status === 'failed'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {log.send_status}
                           </span>
-                        ) : null}
-                        <span className="font-bold text-slate-900">
-                          {log.whitelist?.company_name || log.to_phone || log.to_email}
-                        </span>
-                        <span className="text-slate-500">
-                          → {log.channel === 'whatsapp' ? log.to_phone || log.to_email : log.to_email}
-                        </span>
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${providerBadge.cls}`}>
+                            {providerBadge.label}
+                          </span>
+                          <span className="break-words font-bold text-slate-900">
+                            {log.whitelist?.company_name || log.to_phone || log.to_email}
+                          </span>
+                          <span className="break-all text-slate-500">
+                            → {log.channel === 'whatsapp' ? log.to_phone || log.to_email : log.to_email}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-slate-500">{formatDateTime(log.sent_at)}</span>
                       </div>
-                      <span className="text-[11px] text-slate-500">{formatDateTime(log.sent_at)}</span>
-                    </div>
-                    <p className="mt-1.5 font-semibold text-slate-800">{log.subject}</p>
-                    <p className="mt-0.5 text-[11px] text-slate-500">Trigger: {log.trigger_type}</p>
-                    {log.error_message ? (
-                      <p className="mt-1 text-[11px] text-rose-700">{log.error_message}</p>
-                    ) : null}
-                  </li>
-                ))}
+                      <p className="mt-1.5 break-words font-semibold text-slate-800">{log.subject}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">Trigger: {log.trigger_type}</p>
+                      {log.error_message ? (
+                        <p className="mt-1 break-words text-[11px] text-rose-700">{log.error_message}</p>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -1236,7 +1756,7 @@ export default function AdminLinkedInOutreachPage() {
                   onChange={(e) =>
                     setTemplateForm((f) => ({ ...f, cooldown_days: Number(e.target.value) || 0 }))
                   }
-                  className="mt-1 h-11 w-32 rounded-xl border border-slate-300 px-3 text-sm"
+                  className="mt-1 h-11 w-32 rounded-xl border border-slate-300 px-3 text-base sm:text-sm"
                 />
               </div>
 
@@ -1250,7 +1770,7 @@ export default function AdminLinkedInOutreachPage() {
                   required
                   value={templateForm.default_subject}
                   onChange={(e) => setTemplateForm((f) => ({ ...f, default_subject: e.target.value }))}
-                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-base sm:text-sm"
                 />
               </div>
 
@@ -1264,7 +1784,7 @@ export default function AdminLinkedInOutreachPage() {
                   required
                   value={templateForm.default_body}
                   onChange={(e) => setTemplateForm((f) => ({ ...f, default_body: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-xs leading-5"
+                  className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-base leading-6 sm:text-xs sm:leading-5"
                 />
               </div>
 
@@ -1278,7 +1798,7 @@ export default function AdminLinkedInOutreachPage() {
                   required
                   value={templateForm.whatsapp_body}
                   onChange={(e) => setTemplateForm((f) => ({ ...f, whatsapp_body: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-emerald-200 bg-emerald-50/30 p-3 text-xs leading-5"
+                  className="mt-1 w-full rounded-xl border border-emerald-200 bg-emerald-50/30 p-3 text-base leading-6 sm:text-xs sm:leading-5"
                 />
               </div>
 
@@ -1292,7 +1812,7 @@ export default function AdminLinkedInOutreachPage() {
                   required
                   value={templateForm.followup_subject}
                   onChange={(e) => setTemplateForm((f) => ({ ...f, followup_subject: e.target.value }))}
-                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-300 px-3 text-base sm:text-sm"
                 />
               </div>
 
@@ -1306,14 +1826,14 @@ export default function AdminLinkedInOutreachPage() {
                   required
                   value={templateForm.followup_body}
                   onChange={(e) => setTemplateForm((f) => ({ ...f, followup_body: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-xs leading-5"
+                  className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-base leading-6 sm:text-xs sm:leading-5"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={savingSettings}
-                className="min-h-11 rounded-xl bg-cyan-600 px-5 py-2 text-xs font-bold text-white hover:bg-cyan-700 disabled:opacity-50"
+                className="min-h-11 w-full rounded-xl bg-cyan-600 px-5 py-2 text-xs font-bold text-white hover:bg-cyan-700 disabled:opacity-50 sm:w-auto"
               >
                 {savingSettings ? 'Saving…' : 'Save Templates & Cooldown'}
               </button>

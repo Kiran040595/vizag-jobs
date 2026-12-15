@@ -68,12 +68,30 @@ export function isValidEmailAddress(value) {
   return true;
 }
 
+const ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF]/g;
+const BRACKET_AT_RE = /([a-zA-Z0-9._%+-]+)\s*(?:\[\s*at\s*\]|\(\s*at\s*\)|\{\s*at\s*\})\s*([a-zA-Z0-9.-]+)/gi;
+const BRACKET_DOT_RE = /([a-zA-Z0-9-]+)\s*(?:\[\s*dot\s*\]|\(\s*dot\s*\)|\{\s*dot\s*\})\s*([a-zA-Z0-9-]+)/gi;
+const WORD_AT_DOT_RE = /\b([a-zA-Z0-9._%+-]+)\s+at\s+([a-zA-Z0-9-]+(?:\s+dot\s+[a-zA-Z0-9-]+)+)\b/gi;
+
+export function normalizeObfuscatedEmailText(raw) {
+  let str = String(raw || '').replace(ZERO_WIDTH_RE, '');
+  if (!str) return '';
+  str = str.replace(BRACKET_AT_RE, '$1@$2');
+  // Repeat twice to handle multi-level domains like company [dot] co [dot] in
+  str = str.replace(BRACKET_DOT_RE, '$1.$2').replace(BRACKET_DOT_RE, '$1.$2');
+  str = str.replace(WORD_AT_DOT_RE, (_m, local, domainPart) => {
+    const normalizedDomain = domainPart.replace(/\s+dot\s+/gi, '.');
+    return `${local}@${normalizedDomain}`;
+  });
+  return str;
+}
+
 export function extractEmailsFromText(...texts) {
   const seen = new Set();
   const out = [];
 
   for (const raw of texts) {
-    const str = String(raw || '');
+    const str = normalizeObfuscatedEmailText(raw);
     if (!str) continue;
     EMAIL_RE.lastIndex = 0;
     let match;
@@ -236,12 +254,80 @@ export function resolveLeadDedupeKey(job) {
   return `li-lead:${company}|${title}|${snippet}`;
 }
 
+const GENERIC_COMPANY_CANDIDATE_RE =
+  /^(vizag|visakhapatnam|vishakhapatnam|andhra pradesh|india|our|the|a|an|multiple|leading|reputed|client|clients|mnc|it|software|hiring|urgent|immediate|freshers|experienced)$/i;
+const SUBDOMAIN_LABELS = new Set(['www', 'mail', 'careers', 'career', 'jobs', 'job', 'hr', 'apply', 'recruit', 'talent']);
+
 export function cleanLeadCompanyName(rawCompany) {
   const trimmed = String(rawCompany || '').trim();
   if (!trimmed || PLACEHOLDER_COMPANY_RE.test(trimmed)) {
     return 'Unknown';
   }
   return trimmed.slice(0, 140);
+}
+
+export function cleanLeadAuthorName(rawAuthor) {
+  const raw = String(rawAuthor || '').trim();
+  if (!raw || PLACEHOLDER_COMPANY_RE.test(raw)) {
+    return null;
+  }
+  // Strip LinkedIn profile headline suffixes (e.g. "Priya Sharma | HR Manager at Acme")
+  const cleaned = raw.split(/\s*(?:\||•|—|–| - | @ )\s*/)[0]?.trim() || '';
+  const result = cleaned || raw;
+  if (!result || PLACEHOLDER_COMPANY_RE.test(result)) {
+    return null;
+  }
+  return result.slice(0, 80);
+}
+
+export function inferCompanyNameFromLead({ companyName, primaryEmail, jobDescription, jobTitle } = {}) {
+  const cleaned = cleanLeadCompanyName(companyName);
+  if (cleaned !== 'Unknown') {
+    return cleaned;
+  }
+
+  const text = `${String(jobTitle || '')}\n${String(jobDescription || '')}`.trim();
+  if (text) {
+    const labeledMatch = text.match(
+      /(?:^|\n)\s*(?:company|organization|organisation|employer)\s*[:-]\s*([A-Za-z0-9&.,'’ -]{2,70})/i,
+    );
+    const labeledCandidate = labeledMatch?.[1]?.split(/[\n|]/)[0]?.trim();
+    if (
+      labeledCandidate &&
+      !PLACEHOLDER_COMPANY_RE.test(labeledCandidate) &&
+      !GENERIC_COMPANY_CANDIDATE_RE.test(labeledCandidate)
+    ) {
+      return labeledCandidate.slice(0, 140);
+    }
+
+    const phraseMatch = text.match(
+      /\b(?:we\s+at|join\s+us\s+at|hiring\s+(?:at|for)|openings?\s+(?:at|with|for))\s+([A-Za-z0-9&.'’ -]{2,55}?)(?=[.,!\n#]|(?:\s+(?:is|are|for|in|at|as|to|looking|hiring|vizag|visakhapatnam)\b)|$)/i,
+    );
+    const phraseCandidate = phraseMatch?.[1]?.trim().replace(/[.,;:!?]+$/, '');
+    if (
+      phraseCandidate &&
+      phraseCandidate.length >= 2 &&
+      /^[A-Z]/.test(phraseCandidate) &&
+      !PLACEHOLDER_COMPANY_RE.test(phraseCandidate) &&
+      !GENERIC_COMPANY_CANDIDATE_RE.test(phraseCandidate)
+    ) {
+      return phraseCandidate.slice(0, 140);
+    }
+  }
+
+  const domain = extractEmailDomain(primaryEmail);
+  if (isCorporateEmailDomain(domain)) {
+    const parts = String(domain).split('.').filter(Boolean);
+    const label = parts.find((p) => !SUBDOMAIN_LABELS.has(p.toLowerCase())) || parts[0] || '';
+    if (label && label.length >= 3 && !GENERIC_COMPANY_CANDIDATE_RE.test(label)) {
+      const titled = label
+        .replace(/[-_]+/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+      return titled.slice(0, 140);
+    }
+  }
+
+  return 'Unknown';
 }
 
 export function extractLinkedInLeadFromJob(job) {
@@ -283,8 +369,13 @@ export function extractLinkedInLeadFromJob(job) {
   );
   const mergedPhones = [...new Set([...phones, ...whatsappNumbers])];
 
-  const companyName = cleanLeadCompanyName(job?.company || job?.company_name);
   const jobTitle = String(job?.title || job?.job_title || 'Job opening').trim().slice(0, 180) || 'Job opening';
+  const companyName = inferCompanyNameFromLead({
+    companyName: job?.company || job?.company_name,
+    primaryEmail: emails[0] || null,
+    jobDescription,
+    jobTitle,
+  });
   const sourceUrl = String(job?.source_url || '').trim() || null;
   const applyLink = String(job?.apply_link || job?.apply_url || sourceUrl || '').trim() || null;
 
@@ -293,7 +384,7 @@ export function extractLinkedInLeadFromJob(job) {
     source_kind: sourceKind,
     source_url: sourceUrl,
     apply_link: applyLink,
-    author_name: String(job?.author_name || job?.author_hint || '').trim() || null,
+    author_name: cleanLeadAuthorName(job?.author_name || job?.author_hint),
     author_linkedin_url: String(job?.author_linkedin_url || '').trim() || null,
     company_name: companyName,
     normalized_company_name: normalizeCompanyKey(companyName),
@@ -330,6 +421,32 @@ export function isWithinCooldown(lastSentAtIso, cooldownDays = 7, now = new Date
   const sentMs = Date.parse(lastSentAtIso);
   if (Number.isNaN(sentMs)) return false;
   return now.getTime() - sentMs < days * 24 * 60 * 60 * 1000;
+}
+
+/**
+ * Determine whether a saved HR contact is due for a manual follow-up reminder.
+ * Only flags active (`whitelisted`) contacts still `awaiting_reply`.
+ */
+export function isFollowupDue(entry, cooldownDays = 7, now = new Date()) {
+  if (!entry || entry.status !== 'whitelisted') {
+    return { due: false, reason: null };
+  }
+  const replyStatus = entry.reply_status || 'awaiting_reply';
+  if (replyStatus !== 'awaiting_reply') {
+    return { due: false, reason: null };
+  }
+  if (!entry.last_proposal_sent_at) {
+    return { due: true, reason: 'never_contacted' };
+  }
+  if (isWithinCooldown(entry.last_proposal_sent_at, cooldownDays, now)) {
+    return { due: false, reason: null };
+  }
+  const lastJobMs = Date.parse(entry.last_job_detected_at || '');
+  const lastMailMs = Date.parse(entry.last_proposal_sent_at);
+  if (Number.isFinite(lastJobMs) && Number.isFinite(lastMailMs) && lastJobMs > lastMailMs) {
+    return { due: true, reason: 'new_job_since_last_mail' };
+  }
+  return { due: true, reason: 'cooldown_elapsed' };
 }
 
 export function findMatchingWhitelistEntry(lead, whitelistEntries = []) {
