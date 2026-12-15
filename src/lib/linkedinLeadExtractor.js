@@ -142,6 +142,16 @@ export function formatWhatsAppHref(phone) {
   return `https://wa.me/${normalized.replace(/\D/g, '')}`;
 }
 
+export function formatPhoneTelHref(phone) {
+  const normalized = normalizeIndianPhone(phone);
+  if (normalized) return `tel:${normalized}`;
+  const digits = String(phone || '').replace(/[^\d+]/g, '');
+  if (digits.replace(/\D/g, '').length >= 7) {
+    return `tel:${digits}`;
+  }
+  return null;
+}
+
 export function extractWhatsAppNumbersFromText(...texts) {
   const seen = new Set();
   const out = [];
@@ -499,4 +509,69 @@ export function findMatchingWhitelistEntry(lead, whitelistEntries = []) {
   }
 
   return null;
+}
+
+/**
+ * Summarize per-channel outreach activity (Called, WhatsApp, Gmail/Mail) for a saved HR contact.
+ */
+export function summarizeContactChannels(logs = [], entry = null) {
+  let calledCount = 0;
+  let whatsappCount = 0;
+  let gmailCount = 0;
+  let serverEmailCount = 0;
+  let lastCalledAt = null;
+  let lastWhatsappAt = null;
+  let lastEmailAt = null;
+
+  for (const row of logs || []) {
+    if (!row || row.send_status !== 'sent') continue;
+    const sentAt = row.sent_at || null;
+    if (row.channel === 'call' || row.resend_email_id === 'phone_call') {
+      calledCount += 1;
+      if (!lastCalledAt || (sentAt && Date.parse(sentAt) > Date.parse(lastCalledAt))) {
+        lastCalledAt = sentAt;
+      }
+    } else if (row.channel === 'whatsapp') {
+      whatsappCount += 1;
+      if (!lastWhatsappAt || (sentAt && Date.parse(sentAt) > Date.parse(lastWhatsappAt))) {
+        lastWhatsappAt = sentAt;
+      }
+    } else {
+      if (row.resend_email_id === 'gmail_app' || row.resend_email_id === 'gmail_web') {
+        gmailCount += 1;
+      } else {
+        serverEmailCount += 1;
+      }
+      if (!lastEmailAt || (sentAt && Date.parse(sentAt) > Date.parse(lastEmailAt))) {
+        lastEmailAt = sentAt;
+      }
+    }
+  }
+
+  const emailCount = gmailCount + serverEmailCount;
+  const called = calledCount > 0;
+  const whatsapp = whatsappCount > 0;
+  const gmail = emailCount > 0;
+  const totalOutreach = calledCount + whatsappCount + emailCount;
+  const anyContacted =
+    totalOutreach > 0 ||
+    Number(entry?.proposals_sent_count || 0) > 0 ||
+    Boolean(entry?.last_proposal_sent_at);
+
+  return {
+    calledCount,
+    whatsappCount,
+    gmailCount,
+    serverEmailCount,
+    emailCount,
+    called,
+    whatsapp,
+    gmail,
+    allThree: called && whatsapp && gmail,
+    anyContacted,
+    totalOutreach,
+    lastCalledAt,
+    lastWhatsappAt,
+    lastEmailAt,
+  };
 }

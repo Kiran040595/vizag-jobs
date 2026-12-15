@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { formatWhatsAppHref, isValidEmailAddress } from '../../lib/linkedinLeadExtractor';
+import { formatPhoneTelHref, formatWhatsAppHref, isValidEmailAddress } from '../../lib/linkedinLeadExtractor';
 import {
   buildProposalMailUrls,
   buildWhatsAppComposeUrl,
@@ -27,6 +27,7 @@ export default function LinkedInLeadReviewCard({
   onOpenProposalModal,
   onQuickGmail,
   onQuickWhatsApp,
+  onQuickCall,
   onSaveContactOnly,
   onPublishToSite,
   onIgnore,
@@ -40,6 +41,18 @@ export default function LinkedInLeadReviewCard({
   const [titleInput, setTitleInput] = useState(lead.job_title || '');
   const [showFullDesc, setShowFullDesc] = useState(false);
   const [showEditFields, setShowEditFields] = useState(false);
+  const [copiedField, setCopiedField] = useState('');
+
+  const handleCopyField = async (kind, value) => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(kind);
+      window.setTimeout(() => setCopiedField((curr) => (curr === kind ? '' : curr)), 1800);
+    } catch {
+      /* clipboard blocked */
+    }
+  };
 
   useEffect(() => {
     setEmailInput(lead.primary_email || '');
@@ -71,6 +84,7 @@ export default function LinkedInLeadReviewCard({
   const extractedPhones = Array.isArray(lead.extracted_phones) ? lead.extracted_phones : [];
   const isPost = lead.source_kind === 'linkedin_post';
   const waHref = formatWhatsAppHref(whatsappInput || phoneInput);
+  const telHref = formatPhoneTelHref(phoneInput || whatsappInput);
 
   const currentEdits = {
     primary_email: emailInput.trim(),
@@ -200,10 +214,10 @@ export default function LinkedInLeadReviewCard({
       <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:hidden">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="text-sm font-black text-slate-950 break-words">
+            <h3 className="break-words text-sm font-black text-slate-950">
               {titleInput.trim() || 'Job opening'}
             </h3>
-            <p className="mt-0.5 text-xs font-semibold text-slate-700 break-words">
+            <p className="mt-0.5 break-words text-xs font-semibold text-slate-700">
               {companyInput.trim() || 'Unknown'}
               {hrNameInput.trim() ? ` · HR: ${hrNameInput.trim()}` : ''}
             </p>
@@ -213,35 +227,51 @@ export default function LinkedInLeadReviewCard({
             onClick={() => setShowEditFields((v) => !v)}
             className="min-h-11 shrink-0 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
           >
-            {showEditFields || isDirty ? 'Hide Edit' : 'Edit Fields'}
+            {showEditFields || isDirty ? 'Hide Edit' : 'Edit'}
           </button>
         </div>
 
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {emailInput.trim() ? (
-            <span className="max-w-full break-all rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-900">
-              ✉ {emailInput.trim()}
-            </span>
-          ) : null}
-          {phoneInput.trim() ? (
-            <a
-              href={`tel:${phoneInput.trim()}`}
-              className="inline-flex min-h-9 items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-900"
-            >
-              📞 {phoneInput.trim()}
-            </a>
-          ) : null}
-          {whatsappInput.trim() && waHref ? (
-            <a
-              href={waHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-9 items-center rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-900"
-            >
-              WA: {whatsappInput.trim()} ↗
-            </a>
-          ) : null}
-        </div>
+        {(emailInput.trim() || phoneInput.trim() || whatsappInput.trim()) ? (
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {emailInput.trim() ? (
+              <button
+                type="button"
+                onClick={() => handleCopyField('email', emailInput.trim())}
+                className="inline-flex min-h-11 max-w-full items-center break-all rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-left text-xs font-semibold text-emerald-900"
+              >
+                {copiedField === 'email' ? 'Copied Email ✓' : `📋 ${emailInput.trim()}`}
+              </button>
+            ) : null}
+            {telHref ? (
+              <a
+                href={telHref}
+                onClick={() =>
+                  onQuickCall?.({
+                    lead: { ...lead, ...currentEdits },
+                    toPhone: phoneInput.trim() || whatsappInput.trim(),
+                    email: emailInput.trim(),
+                    companyName: companyInput.trim(),
+                    hrName: hrNameInput.trim(),
+                    phoneNumber: phoneInput.trim(),
+                    whatsappNumber: whatsappInput.trim(),
+                  })
+                }
+                className="inline-flex min-h-11 items-center rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-900"
+              >
+                📞 {phoneInput.trim() || whatsappInput.trim()}
+              </a>
+            ) : null}
+            {(whatsappInput.trim() || phoneInput.trim()) ? (
+              <button
+                type="button"
+                onClick={() => handleCopyField('phone', whatsappInput.trim() || phoneInput.trim())}
+                className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+              >
+                {copiedField === 'phone' ? 'Copied ✓' : '📋 Copy No.'}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {/* Separated Contact & Job Fields */}
@@ -403,35 +433,37 @@ export default function LinkedInLeadReviewCard({
               className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-bold text-slate-950 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100 sm:h-10 sm:text-sm"
             />
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 sm:justify-end sm:gap-3">
             <span>
               {lead.location || 'Visakhapatnam'}
               {lead.experience ? ` · ${lead.experience}` : ''}
               {lead.salary ? ` · ${lead.salary}` : ''}
             </span>
-            {lead.source_url ? (
-              <a
-                href={lead.source_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-cyan-700 hover:underline"
+            <div className="flex items-center gap-2">
+              {lead.source_url ? (
+                <a
+                  href={lead.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold text-cyan-700 hover:underline sm:min-h-0 sm:px-0"
+                >
+                  Open Post ↗
+                </a>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setShowFullDesc((v) => !v)}
+                className="min-h-11 rounded-lg px-2 font-semibold text-slate-700 hover:text-slate-950 sm:min-h-0 sm:px-0"
               >
-                Open LinkedIn Post ↗
-              </a>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => setShowFullDesc((v) => !v)}
-              className="font-semibold text-slate-700 hover:text-slate-950"
-            >
-              {showFullDesc ? 'Collapse' : 'Read full'}
-            </button>
+                {showFullDesc ? 'Collapse' : 'Read full'}
+              </button>
+            </div>
           </div>
         </div>
 
         <p
-          className={`mt-2.5 whitespace-pre-wrap break-words text-xs leading-6 text-slate-800 ${
-            showFullDesc ? 'max-h-96 overflow-y-auto' : 'line-clamp-4'
+          className={`mt-2 whitespace-pre-wrap break-words text-xs leading-6 text-slate-800 sm:mt-2.5 ${
+            showFullDesc ? 'max-h-96 overflow-y-auto' : 'line-clamp-3 sm:line-clamp-4'
           }`}
         >
           {lead.job_description || 'No description text extracted.'}
@@ -468,9 +500,10 @@ export default function LinkedInLeadReviewCard({
                   channel: 'gmail_app',
                 })
               }
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-rose-600 px-3.5 py-2 text-center text-xs font-bold text-white transition hover:bg-rose-700"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-rose-600 px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-rose-700 sm:px-3.5"
             >
-              Send in Gmail ↗
+              <span className="sm:hidden">Gmail ↗</span>
+              <span className="hidden sm:inline">Send in Gmail ↗</span>
             </a>
           ) : null}
 
@@ -491,9 +524,31 @@ export default function LinkedInLeadReviewCard({
                   messageText: whatsappMessage,
                 })
               }
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#25D366] px-3.5 py-2 text-center text-xs font-bold text-slate-950 transition hover:bg-[#1ebe5d]"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#25D366] px-3 py-2 text-center text-xs font-bold text-slate-950 transition hover:bg-[#1ebe5d] sm:px-3.5"
             >
-              Send WhatsApp ↗
+              <span className="sm:hidden">WhatsApp ↗</span>
+              <span className="hidden sm:inline">Send WhatsApp ↗</span>
+            </a>
+          ) : null}
+
+          {telHref ? (
+            <a
+              href={telHref}
+              onClick={() =>
+                onQuickCall?.({
+                  lead: { ...lead, ...currentEdits },
+                  toPhone: phoneInput.trim() || whatsappInput.trim(),
+                  email: emailInput.trim(),
+                  companyName: companyInput.trim(),
+                  hrName: hrNameInput.trim(),
+                  phoneNumber: phoneInput.trim(),
+                  whatsappNumber: whatsappInput.trim(),
+                })
+              }
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-indigo-600 px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-indigo-700 sm:px-3.5"
+            >
+              <span className="sm:hidden">Call ↗</span>
+              <span className="hidden sm:inline">Call HR ↗</span>
             </a>
           ) : null}
 
@@ -501,27 +556,32 @@ export default function LinkedInLeadReviewCard({
             type="button"
             disabled={busy}
             onClick={() => onOpenProposalModal?.({ ...lead, ...currentEdits })}
-            className="min-h-11 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+            className={`min-h-11 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50 sm:px-3.5 ${
+              !mailtoUrl && !whatsappUrl && !telHref ? 'col-span-2 sm:col-span-1' : ''
+            }`}
           >
-            Preview / Edit Mail
+            <span className="sm:hidden">Compose Mail</span>
+            <span className="hidden sm:inline">Preview / Edit Mail</span>
           </button>
 
           <button
             type="button"
             disabled={busy || !hasAnyContact}
             onClick={() => onSaveContactOnly?.({ ...lead, ...currentEdits })}
-            className="min-h-11 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-11 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3.5"
           >
-            Save Contact
+            <span className="sm:hidden">Save Contact</span>
+            <span className="hidden sm:inline">Save Contact</span>
           </button>
 
           <button
             type="button"
             disabled={busy || Boolean(lead.published_job_id)}
             onClick={() => onPublishToSite?.({ ...lead, ...currentEdits })}
-            className="col-span-2 min-h-11 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-900 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-1"
+            className="min-h-11 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-900 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3.5"
           >
-            {lead.published_job_id ? 'Published on Site ✓' : 'Publish Job to Site'}
+            <span className="sm:hidden">{lead.published_job_id ? 'Published ✓' : 'Publish'}</span>
+            <span className="hidden sm:inline">{lead.published_job_id ? 'Published on Site ✓' : 'Publish Job to Site'}</span>
           </button>
         </div>
 
@@ -532,7 +592,8 @@ export default function LinkedInLeadReviewCard({
             onClick={() => onIgnore?.({ ...lead, ...currentEdits })}
             className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
           >
-            Ignore Post
+            <span className="sm:hidden">Ignore</span>
+            <span className="hidden sm:inline">Ignore Post</span>
           </button>
           <button
             type="button"
@@ -540,7 +601,8 @@ export default function LinkedInLeadReviewCard({
             onClick={() => onBlock?.({ ...lead, ...currentEdits })}
             className="min-h-11 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
           >
-            Block Company
+            <span className="sm:hidden">Block</span>
+            <span className="hidden sm:inline">Block Company</span>
           </button>
         </div>
       </div>

@@ -15,12 +15,14 @@ import {
   extractPhonesFromText,
   extractWhatsAppNumbersFromText,
   findMatchingWhitelistEntry,
+  formatPhoneTelHref,
   formatWhatsAppHref,
   inferCompanyNameFromLead,
   isFollowupDue,
   isValidEmailAddress,
   isWithinCooldown,
   normalizeCompanyKey,
+  summarizeContactChannels,
 } from '../src/lib/linkedinLeadExtractor.js';
 import {
   buildProposalEmailHtml,
@@ -232,6 +234,37 @@ describe('linkedinLeadExtractor', () => {
       isFollowupDue({ status: 'paused', reply_status: 'awaiting_reply', last_proposal_sent_at: null }, 7, now),
       { due: false, reason: null },
     );
+  });
+
+  it('builds tel dial links and summarizes Called, WhatsApp, Gmail, and All channel statuses', () => {
+    assert.equal(formatPhoneTelHref('98480 12345'), 'tel:+919848012345');
+    assert.equal(formatPhoneTelHref('040-23456789'), 'tel:04023456789');
+    assert.equal(formatPhoneTelHref('123'), null);
+
+    const none = summarizeContactChannels([], { proposals_sent_count: 0, last_proposal_sent_at: null });
+    assert.equal(none.anyContacted, false);
+    assert.equal(none.allThree, false);
+
+    const partial = summarizeContactChannels([
+      { channel: 'call', send_status: 'sent', resend_email_id: 'phone_call', sent_at: '2026-12-15T10:00:00Z' },
+      { channel: 'whatsapp', send_status: 'sent', resend_email_id: 'whatsapp_app', sent_at: '2026-12-15T10:05:00Z' },
+      { channel: 'email', send_status: 'failed', resend_email_id: 'gmail_app', sent_at: '2026-12-15T10:10:00Z' },
+    ]);
+    assert.equal(partial.called, true);
+    assert.equal(partial.whatsapp, true);
+    assert.equal(partial.gmail, false);
+    assert.equal(partial.allThree, false);
+
+    const all = summarizeContactChannels([
+      { channel: 'call', send_status: 'sent', resend_email_id: 'phone_call', sent_at: '2026-12-15T10:00:00Z' },
+      { channel: 'whatsapp', send_status: 'sent', resend_email_id: 'whatsapp_app', sent_at: '2026-12-15T10:05:00Z' },
+      { channel: 'email', send_status: 'sent', resend_email_id: 'gmail_app', sent_at: '2026-12-15T10:10:00Z' },
+    ]);
+    assert.equal(all.called, true);
+    assert.equal(all.whatsapp, true);
+    assert.equal(all.gmail, true);
+    assert.equal(all.allThree, true);
+    assert.equal(all.totalOutreach, 3);
   });
 });
 

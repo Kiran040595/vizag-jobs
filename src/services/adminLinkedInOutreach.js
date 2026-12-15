@@ -514,6 +514,60 @@ export async function recordManualWhatsAppOutreach({
   });
 }
 
+/**
+ * Save contact details and record a manual phone dial outreach in the DB
+ * when the admin taps "Call HR" from mobile or desktop.
+ */
+export async function recordManualCallOutreach({
+  lead = null,
+  whitelistEntry = null,
+  toPhone,
+  email = '',
+  companyName,
+  hrName,
+  phoneNumber,
+  whatsappNumber,
+  notes = '',
+}) {
+  const client = assertSupabase();
+  const rawPhone = String(toPhone || phoneNumber || whatsappNumber || '').trim();
+  const normalizedPhone = normalizeIndianPhone(rawPhone) || (rawPhone.replace(/\D/g, '').length >= 7 ? rawPhone : null);
+  if (!normalizedPhone) {
+    throw new Error('Please enter a valid phone number to dial and log the call.');
+  }
+
+  const rawEmail = String(email || '').trim().toLowerCase();
+  const validEmail = isValidEmailAddress(rawEmail) ? rawEmail : null;
+
+  const whitelistRow = whitelistEntry?.id
+    ? await syncExistingWhitelistContact(client, whitelistEntry, {
+        email: validEmail || '',
+        companyName,
+        hrName,
+        phone: phoneNumber || normalizedPhone,
+        whatsappNumber,
+      })
+    : await whitelistLeadDirectly(lead, {
+        email: validEmail || '',
+        companyName,
+        hrName,
+        phone: phoneNumber || normalizedPhone,
+        whatsappNumber,
+      });
+
+  return logManualOutreachActivity({
+    client,
+    whitelistRow,
+    leadId: lead?.id || null,
+    channel: 'call',
+    toEmail: validEmail || whitelistRow.email || null,
+    toPhone: normalizedPhone,
+    subject: `Phone Call — ${whitelistRow.company_name || companyName || normalizedPhone}`,
+    bodyText: String(notes || '').trim() || `Dialed ${normalizedPhone}`,
+    providerRef: 'phone_call',
+  });
+}
+
 export async function ignoreOrBlockLead(lead, { block = false, email = '', companyName = '' } = {}) {
   const client = assertSupabase();
   const nowIso = new Date().toISOString();

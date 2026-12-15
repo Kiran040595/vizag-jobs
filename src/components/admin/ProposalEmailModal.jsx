@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { formatPhoneTelHref } from '../../lib/linkedinLeadExtractor';
 import {
   buildProposalMailUrls,
   buildWhatsAppComposeUrl,
@@ -27,6 +28,7 @@ export default function ProposalEmailModal({
   onSubmit,
   onGmailSend,
   onWhatsAppSend,
+  onCallSend,
 }) {
   const dialogRef = useRef(null);
   const [toEmail, setToEmail] = useState(initialEmail);
@@ -76,6 +78,11 @@ export default function ProposalEmailModal({
         messageText: whatsappMessage,
       }),
     [whatsappNumber, phoneNumber, whatsappMessage],
+  );
+
+  const telUrl = useMemo(
+    () => formatPhoneTelHref(phoneNumber || whatsappNumber),
+    [phoneNumber, whatsappNumber],
   );
 
   useEffect(() => {
@@ -181,6 +188,19 @@ export default function ProposalEmailModal({
       phoneNumber: phoneNumber.trim(),
       whatsappNumber: whatsappNumber.trim(),
       messageText: whatsappMessage.trim(),
+    });
+  };
+
+  const handleCallClick = () => {
+    const targetPhone = phoneNumber.trim() || whatsappNumber.trim();
+    if (!targetPhone || !telUrl) return;
+    onCallSend?.({
+      toPhone: targetPhone,
+      email: toEmail.trim(),
+      companyName: companyName.trim(),
+      hrName: hrName.trim(),
+      phoneNumber: phoneNumber.trim(),
+      whatsappNumber: whatsappNumber.trim(),
     });
   };
 
@@ -367,7 +387,7 @@ export default function ProposalEmailModal({
           </p>
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-slate-200 px-4 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5">
+        <div className="flex flex-col gap-2 border-t border-slate-200 px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5 sm:py-3.5">
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             {mailtoUrl ? (
               <a
@@ -387,6 +407,15 @@ export default function ProposalEmailModal({
                 className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#25D366] px-3.5 py-2 text-center text-xs font-bold text-slate-950 transition hover:bg-[#1ebe5d]"
               >
                 Open WhatsApp ↗
+              </a>
+            ) : null}
+            {telUrl ? (
+              <a
+                href={telUrl}
+                onClick={handleCallClick}
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-indigo-600 px-3.5 py-2 text-center text-xs font-bold text-white transition hover:bg-indigo-700"
+              >
+                Call HR ↗
               </a>
             ) : null}
             {gmailWebUrl ? (
