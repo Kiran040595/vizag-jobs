@@ -41,17 +41,11 @@ export default defineConfig(({ mode }) => {
       registerType: 'autoUpdate',
       // Register from app code so we can check for updates when the PWA is reopened.
       injectRegister: false,
-      includeAssets: [
-        'favicon-16x16.png',
-        'favicon-32x32.png',
-        'apple-touch-icon.png',
-        'og-image.png',
-        'logo.png',
-        'robots.txt',
-        'sitemap.xml',
-        'ads.txt',
-        'push-handler.js',
-      ],
+      manifestFilename: 'manifest.json',
+      // Keep precache lean: avoid forcing every visitor to download OG images,
+      // SEO text/XML files, oversized icons, or lazy Excel export bundles.
+      includeAssets: [],
+      includeManifestIcons: false,
       manifest: {
         name: 'Jobs in Vizag',
         short_name: 'Vizag Jobs',
@@ -88,24 +82,24 @@ export default defineConfig(({ mode }) => {
             purpose: 'maskable'
           }
         ],
-        categories: ['business', 'productivity'],
-        screenshots: [
-          {
-            src: 'screenshot1.png',
-            sizes: '540x720',
-            type: 'image/png'
-          },
-          {
-            src: 'screenshot2.png',
-            sizes: '540x720',
-            type: 'image/png'
-          }
-        ]
+        categories: ['business', 'productivity']
       },
       workbox: {
         importScripts: ['push-handler.js'],
-        globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,gif,webp,woff,woff2,ttf,eot}'],
-        globIgnores: ['**/assets/**/*.{jpg,jpeg}'],
+        globPatterns: [
+          'index.html',
+          'assets/**/*.{js,css,webp,woff,woff2}',
+          'favicon.svg',
+          'icons.svg',
+          'favicon-16x16.png',
+          'favicon-32x32.png',
+          'icon-192x192.png',
+        ],
+        globIgnores: [
+          '**/assets/**/*.{jpg,jpeg}',
+          '**/assets/xlsx-*.js',
+          '**/push-handler.js',
+        ],
         cleanupOutdatedCaches: true,
         skipWaiting: true,
         clientsClaim: true,

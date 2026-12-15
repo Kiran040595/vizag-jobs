@@ -128,25 +128,29 @@ export default async function handler(req, res) {
 
     // 1. In-Application Notification (Persist to reply_notifications for notification bell)
     const cleanNotifTitle = pushPayload.title.replace(/^[\p{Emoji}\s]+/u, '').trim() || 'Application Viewed';
-    await admin
-      .from('reply_notifications')
-      .upsert(
-        {
-          user_id: studentUserId,
-          kind: 'application_status',
-          ref_id: applicationId,
-          title: cleanNotifTitle,
-          preview: pushPayload.body,
-          link_path: `/student/applied-jobs?application=${encodeURIComponent(applicationId)}`,
-          is_read: false,
-          is_dismissed: false,
-          created_at: new Date().toISOString(),
-        },
-        { onConflict: 'user_id,kind,ref_id' },
-      )
-      .catch((dbErr) => {
-        console.warn('Could not upsert in-app reply_notification:', dbErr?.message);
-      });
+    try {
+      const { error: notifErr } = await admin
+        .from('reply_notifications')
+        .upsert(
+          {
+            user_id: studentUserId,
+            kind: 'application_status',
+            ref_id: applicationId,
+            title: cleanNotifTitle,
+            preview: pushPayload.body,
+            link_path: `/student/applied-jobs?application=${encodeURIComponent(applicationId)}`,
+            is_read: false,
+            is_dismissed: false,
+            created_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id,kind,ref_id' },
+        );
+      if (notifErr) {
+        console.warn('Could not upsert in-app reply_notification:', notifErr.message);
+      }
+    } catch (dbErr) {
+      console.warn('Could not upsert in-app reply_notification:', dbErr?.message);
+    }
 
     // 2. Web Push Notification to active browser/device subscriptions
     const { data: subscriptions, error: subError } = await admin
@@ -216,7 +220,17 @@ export default async function handler(req, res) {
     }
 
     if (staleIds.length > 0) {
-      await admin.from('web_push_subscriptions').delete().in('id', staleIds).catch(() => {});
+      try {
+        const { error: cleanupErr } = await admin
+          .from('web_push_subscriptions')
+          .delete()
+          .in('id', staleIds);
+        if (cleanupErr) {
+          console.warn('Could not clean up stale push subscriptions:', cleanupErr.message);
+        }
+      } catch (cleanupErr) {
+        console.warn('Could not clean up stale push subscriptions:', cleanupErr?.message);
+      }
     }
 
     sendJson(res, 200, {

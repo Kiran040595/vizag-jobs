@@ -1,9 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   buildApplicationStatusPushPayload,
   formatInterviewNotificationTime,
 } from '../src/lib/applicationPushNotify.js';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('Application Status Push Notification Utilities', () => {
   describe('formatInterviewNotificationTime', () => {
@@ -98,6 +103,16 @@ describe('Application Status Push Notification Utilities', () => {
 
       assert.match(payload.title, /Job Application/);
       assert.match(payload.body, /Company/);
+    });
+  });
+
+  describe('notify-application-status handler safety', () => {
+    it('does not chain .catch() onto Supabase PostgREST builders', () => {
+      const handlerSrc = readFileSync(
+        path.join(repoRoot, 'api/notify-application-status.js'),
+        'utf8',
+      );
+      assert.doesNotMatch(handlerSrc, /admin[\s\S]{0,400}\)\s*\.catch\s*\(/);
     });
   });
 });

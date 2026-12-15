@@ -10,11 +10,32 @@ import {
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-// 1. Verify robots.txt explicitly blocks ShapBot (Parallel crawler) and PerplexityBot while preserving /admin block
+// 1. Verify robots.txt explicitly blocks noisy crawlers while preserving /admin block
 const robotsTxt = readFileSync(path.join(repoRoot, 'public/robots.txt'), 'utf8');
 assert.match(robotsTxt, /User-agent:\s*ShapBot\s+Disallow:\s*\//);
 assert.match(robotsTxt, /User-agent:\s*PerplexityBot\s+Disallow:\s*\//);
+assert.match(robotsTxt, /User-agent:\s*meta-webindexer\s+Disallow:\s*\//);
+assert.match(robotsTxt, /User-agent:\s*meta-externalads\s+Disallow:\s*\//);
+assert.match(robotsTxt, /User-agent:\s*Amazonbot\s+Disallow:\s*\//);
 assert.match(robotsTxt, /Disallow:\s*\/admin/);
+
+// 1b. Verify lean PWA precache, single manifest, and zero missing screenshot references
+const viteConfigSrc = readFileSync(path.join(repoRoot, 'vite.config.js'), 'utf8');
+assert.match(viteConfigSrc, /manifestFilename:\s*'manifest\.json'/);
+assert.match(viteConfigSrc, /includeAssets:\s*\[\s*\]/);
+assert.match(viteConfigSrc, /includeManifestIcons:\s*false/);
+assert.doesNotMatch(viteConfigSrc, /screenshot1\.png|screenshot2\.png/);
+assert.match(viteConfigSrc, /\*\*\/assets\/xlsx-\*\.js/);
+
+const indexHtmlSrc = readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+assert.doesNotMatch(indexHtmlSrc, /rel="manifest"/);
+
+const vercelJsonSrc = readFileSync(path.join(repoRoot, 'vercel.json'), 'utf8');
+assert.match(vercelJsonSrc, /"source":\s*"\/manifest\.json"/);
+
+const { existsSync } = await import('node:fs');
+assert.equal(existsSync(path.join(repoRoot, 'public/manifest.json')), false);
+assert.equal(existsSync(path.join(repoRoot, 'public/favicon.ico')), true);
 
 // 2. Verify SW update checker suppresses bursty focus/visibility checks inside cooldown window
 let clock = 1_000_000;
