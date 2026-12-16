@@ -321,6 +321,9 @@ describe('linkedinProposalTemplate', () => {
     assert.match(waText, /^Hi Vizag Tech,/);
     assert.match(waText, /\*JobsInVizag\.in\*/);
     assert.match(waText, /9,000\+ Instagram followers/);
+    assert.match(waText, /https:\/\/jobsinvizag\.in\/employer\/register/);
+    assert.match(waText, /unlimited job/i);
+    assert.doesNotMatch(waText, /take care of publishing/i);
 
     const waUrl = buildWhatsAppComposeUrl({
       phone: '98765 43210',

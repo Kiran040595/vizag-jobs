@@ -1,0 +1,5 @@
+-- Update default WhatsApp proposal template to direct employers to register for free and post unlimited jobs
+update public.linkedin_outreach_settings
+set whatsapp_body = E'Hi {{author_name}},\n\nI came across your recent hiring post on LinkedIn and wanted to introduce *JobsInVizag.in* — a dedicated local job portal connecting employers with freshers and experienced professionals in Visakhapatnam (with 9,000+ Instagram followers).\n\nWe would love to invite your organization to register on our portal for *FREE* and post *unlimited job openings* directly to reach Vizag candidates — no subscription fees or commitments.\n\n📝 Register for FREE: https://jobsinvizag.in/employer/register\n🌐 Website: https://jobsinvizag.in\n📸 Instagram: https://www.instagram.com/jobsinvizag.in/\n\nCreate your free employer account in a minute and start posting unlimited jobs for Visakhapatnam candidates!\n\nBest Regards,\nKiran Kumar\nFounder | JobsInVizag.in\nkiran@jobsinvizag.in'
+where id = 'default'
+  and (whatsapp_body is null or whatsapp_body like '%take care of publishing%');
