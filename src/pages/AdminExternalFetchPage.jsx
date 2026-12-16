@@ -8,6 +8,8 @@ import ExternalSourceAutomationActions from '../components/admin/ExternalSourceA
 import NaukriAutomationReportPanel from '../components/admin/NaukriAutomationReportPanel';
 import PendingExternalJobsPanel from '../components/admin/PendingExternalJobsPanel';
 import ExternalJobReviewPanel, { getExternalJobKey } from '../components/admin/ExternalJobReviewPanel';
+import DeleteOldJobsModal from '../components/admin/DeleteOldJobsModal';
+import { isJobOlderThanDays, matchesAdminOldJobsScope } from '../lib/jobRetention';
 import { approveAdminJob, approveAdminJobsBulk, archiveAdminJobsBulk, createAdminJob, deserializeJobForForm, fetchAdminPlatformJobs, updateAdminJobStatus } from '../services/adminJobs';
 import {
   collectNaukriApifyFetch,
@@ -142,6 +144,8 @@ export default function AdminExternalFetchPage() {
   const [automationChannel, setAutomationChannel] = useState(null);
   const [automationProgress, setAutomationProgress] = useState(null);
   const [automationReport, setAutomationReport] = useState(() => loadAutomationReport());
+  const [isDeleteOldJobsOpen, setIsDeleteOldJobsOpen] = useState(false);
+  const [cleanupNotice, setCleanupNotice] = useState('');
   const naukriAutoCollectStarted = useRef(false);
   const automationAbortRef = useRef(null);
 
@@ -852,23 +856,39 @@ export default function AdminExternalFetchPage() {
         </Link>
       </div>
 
-      {!jobsLoading && existingJobs.length > 0 ? (
-        <div className="mb-6 flex flex-wrap gap-3 text-xs font-semibold text-slate-600">
-          <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1">
-            Live imported jobs: {applyClickSummary.jobCount}
-          </span>
-          {pendingLinkedInSummary.total > 0 ? (
-            <a href="#pending-linkedin" className="rounded-full border border-blue-300 bg-blue-50 px-3 py-1 text-blue-900 underline-offset-2 hover:bg-blue-100 hover:underline">
-              Pending LinkedIn approval: {pendingLinkedInSummary.total} ↓
-            </a>
-          ) : null}
-          <span className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-indigo-900">
-            Unique apply clicks: {applyClickSummary.uniqueClicks}
-          </span>
-          <span className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-cyan-900">
-            Jobs with clicks: {applyClickSummary.jobsWithClicks}
-          </span>
-        </div>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        {!jobsLoading && existingJobs.length > 0 ? (
+          <div className="flex flex-wrap gap-3 text-xs font-semibold text-slate-600">
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1">
+              Live imported jobs: {applyClickSummary.jobCount}
+            </span>
+            {pendingLinkedInSummary.total > 0 ? (
+              <a href="#pending-linkedin" className="rounded-full border border-blue-300 bg-blue-50 px-3 py-1 text-blue-900 underline-offset-2 hover:bg-blue-100 hover:underline">
+                Pending LinkedIn approval: {pendingLinkedInSummary.total} ↓
+              </a>
+            ) : null}
+            <span className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-indigo-900">
+              Unique apply clicks: {applyClickSummary.uniqueClicks}
+            </span>
+            <span className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-cyan-900">
+              Jobs with clicks: {applyClickSummary.jobsWithClicks}
+            </span>
+          </div>
+        ) : <div />}
+        <button
+          type="button"
+          disabled={!session?.access_token}
+          onClick={() => setIsDeleteOldJobsOpen(true)}
+          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-4 text-sm font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Delete old jobs (90d+)
+        </button>
+      </div>
+
+      {cleanupNotice ? (
+        <p role="status" className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+          {cleanupNotice}
+        </p>
       ) : null}
 
       {showRestoredBanner ? (
@@ -1260,6 +1280,31 @@ export default function AdminExternalFetchPage() {
           </pre>
         </details>
       ) : null}
+      <DeleteOldJobsModal
+        isOpen={isDeleteOldJobsOpen}
+        onClose={() => setIsDeleteOldJobsOpen(false)}
+        pageScope="external"
+        onDeleted={async ({ deletedCount, olderThanDays, scope: deletedScope, cutoffAt }) => {
+          const cutoffMs = cutoffAt ? new Date(cutoffAt).getTime() + olderThanDays * 24 * 60 * 60 * 1000 : Date.now();
+          setExistingJobs((current) =>
+            current.filter(
+              (job) => !(matchesAdminOldJobsScope(job, deletedScope) && isJobOlderThanDays(job, olderThanDays, cutoffMs)),
+            ),
+          );
+          setFetchError('');
+          setCleanupNotice(
+            deletedCount > 0
+              ? `Deleted ${deletedCount.toLocaleString()} old job${deletedCount === 1 ? '' : 's'} posted more than ${olderThanDays} days ago.`
+              : `No jobs posted more than ${olderThanDays} days ago were found.`,
+          );
+          try {
+            const refreshed = await fetchAdminPlatformJobs();
+            setExistingJobs(refreshed);
+          } catch {
+            // Keep optimistic filtered state if background refresh fails.
+          }
+        }}
+      />
     </AdminShell>
   );
 }

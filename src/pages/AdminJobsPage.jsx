@@ -35,6 +35,8 @@ import JobPosterModal from '../components/JobPosterModal';
 import { INSTAGRAM_BIO_JOBS_PATH } from '../lib/instagramBioJobsPath';
 import JobApplicantsModal from '../components/admin/JobApplicantsModal';
 import LinkCompanyModal from '../components/admin/LinkCompanyModal';
+import DeleteOldJobsModal from '../components/admin/DeleteOldJobsModal';
+import { isJobOlderThanDays, matchesAdminOldJobsScope } from '../lib/jobRetention';
 
 const STATUS_STYLES = {
   published: 'border-emerald-200 bg-emerald-50 text-emerald-700',
@@ -120,6 +122,7 @@ export default function AdminJobsPage({ scope = 'employer' }) {
   const [copySourceState, setCopySourceState] = useState(null);
   const [copyLoadingJobId, setCopyLoadingJobId] = useState('');
   const [copiedTargetLink, setCopiedTargetLink] = useState(null);
+  const [isDeleteOldJobsOpen, setIsDeleteOldJobsOpen] = useState(false);
 
   useEffect(() => {
     let ignore = false;
@@ -571,7 +574,7 @@ export default function AdminJobsPage({ scope = 'employer' }) {
             {!isAdminScope && pendingCount > 0 ? <p className="mt-2 text-sm font-medium text-blue-700">{pendingCount} pending employer submission(s)</p> : null}
             {isAdminScope ? <p className="mt-2 text-xs text-slate-600">LinkedIn jobs &amp; posts wait for approval on <Link to="/admin/fetch#pending-linkedin" className="font-semibold text-blue-700 underline hover:text-blue-900">Fetch external jobs → Pending LinkedIn approval</Link>.</p> : null}
           </div>
-          <div className="flex w-full max-w-lg flex-col gap-2 sm:flex-row">
+          <div className="flex w-full max-w-2xl flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
             <select
               aria-label="Filter jobs by status"
               value={statusFilter}
@@ -591,8 +594,15 @@ export default function AdminJobsPage({ scope = 'employer' }) {
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
               placeholder="Search title, company, slug..."
-              className="h-11 flex-1 rounded-2xl border border-slate-200 px-4 text-sm text-slate-900 outline-none transition focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
+              className="h-11 min-w-0 flex-1 rounded-2xl border border-slate-200 px-4 text-sm text-slate-900 outline-none transition focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100 sm:min-w-[14rem]"
             />
+            <button
+              type="button"
+              onClick={() => setIsDeleteOldJobsOpen(true)}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-4 text-sm font-semibold text-rose-700 transition hover:bg-rose-100"
+            >
+              Delete old jobs (90d+)
+            </button>
           </div>
         </div>
 
@@ -1090,6 +1100,34 @@ export default function AdminJobsPage({ scope = 'employer' }) {
           }}
         />
       ) : null}
+
+      <DeleteOldJobsModal
+        isOpen={isDeleteOldJobsOpen}
+        onClose={() => setIsDeleteOldJobsOpen(false)}
+        pageScope={isAdminScope ? 'admin' : 'employer'}
+        onDeleted={async ({ deletedCount, olderThanDays, scope: deletedScope, cutoffAt }) => {
+          const cutoffMs = cutoffAt ? new Date(cutoffAt).getTime() + olderThanDays * 24 * 60 * 60 * 1000 : Date.now();
+          setJobs((currentJobs) =>
+            currentJobs.filter(
+              (job) => !(matchesAdminOldJobsScope(job, deletedScope) && isJobOlderThanDays(job, olderThanDays, cutoffMs)),
+            ),
+          );
+          setSelectedJobIds(new Set());
+          setCopiedTargetLink(null);
+          setLoadError('');
+          setNotice(
+            deletedCount > 0
+              ? `Deleted ${deletedCount.toLocaleString()} old job${deletedCount === 1 ? '' : 's'} posted more than ${olderThanDays} days ago.`
+              : `No jobs posted more than ${olderThanDays} days ago were found.`,
+          );
+          try {
+            const refreshed = isAdminScope ? await fetchAdminCreatedJobs() : await fetchEmployerSubmittedJobs();
+            setJobs(sortJobs(refreshed));
+          } catch {
+            // Keep optimistic filtered state if background refresh fails.
+          }
+        }}
+      />
     </AdminShell>
   );
 }
