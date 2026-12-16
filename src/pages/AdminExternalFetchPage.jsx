@@ -881,7 +881,7 @@ export default function AdminExternalFetchPage() {
           onClick={() => setIsDeleteOldJobsOpen(true)}
           className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-4 text-sm font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Delete old jobs (90d+)
+          Delete old external jobs (90d+)
         </button>
       </div>
 
@@ -1283,8 +1283,7 @@ export default function AdminExternalFetchPage() {
       <DeleteOldJobsModal
         isOpen={isDeleteOldJobsOpen}
         onClose={() => setIsDeleteOldJobsOpen(false)}
-        pageScope="external"
-        onDeleted={async ({ deletedCount, olderThanDays, scope: deletedScope, cutoffAt }) => {
+                onDeleted={async ({ deletedCount, olderThanDays, scope: deletedScope, cutoffAt }) => {
           const cutoffMs = cutoffAt ? new Date(cutoffAt).getTime() + olderThanDays * 24 * 60 * 60 * 1000 : Date.now();
           setExistingJobs((current) =>
             current.filter(
@@ -1294,8 +1293,8 @@ export default function AdminExternalFetchPage() {
           setFetchError('');
           setCleanupNotice(
             deletedCount > 0
-              ? `Deleted ${deletedCount.toLocaleString()} old job${deletedCount === 1 ? '' : 's'} posted more than ${olderThanDays} days ago.`
-              : `No jobs posted more than ${olderThanDays} days ago were found.`,
+              ? `Deleted ${deletedCount.toLocaleString()} old external job${deletedCount === 1 ? '' : 's'} posted more than ${olderThanDays} days ago. Admin and employer jobs were kept.`
+              : `No external jobs posted more than ${olderThanDays} days ago were found.`,
           );
           try {
             const refreshed = await fetchAdminPlatformJobs();

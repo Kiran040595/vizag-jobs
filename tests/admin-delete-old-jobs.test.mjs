@@ -29,6 +29,10 @@ const migrationSrc = readFileSync(
   path.join(repoRoot, 'supabase/migrations/20261216155836_admin_delete_old_jobs.sql'),
   'utf8',
 );
+const protectMigrationSrc = readFileSync(
+  path.join(repoRoot, 'supabase/migrations/20261216161602_protect_admin_employer_from_old_job_delete.sql'),
+  'utf8',
+);
 
 test('jobRetention exports expected constants and 90-day cutoff helper', () => {
   assert.equal(ADMIN_DELETE_OLD_JOBS_AFTER_DAYS, 90);
@@ -98,20 +102,23 @@ test('matchesAdminOldJobsScope separates admin, employer, external, platform, an
   assert.equal(matchesAdminOldJobsScope(employerJob, 'platform'), false);
 });
 
-test('adminJobs service and SQL migration implement admin-gated preview and delete RPCs', () => {
+test('adminJobs service and SQL migration implement admin-gated external-only preview and delete RPCs', () => {
   assert.match(adminJobsSrc, /export const previewOldJobsDelete = async/);
   assert.match(adminJobsSrc, /export const deleteOldJobs = async/);
+  assert.match(adminJobsSrc, /scope = 'external'/);
   assert.match(adminJobsSrc, /rpc\('preview_old_jobs_delete'/);
   assert.match(adminJobsSrc, /rpc\('delete_old_jobs'/);
   assert.match(adminJobsSrc, /invalidatePublicJobCache\(\)/);
 
   assert.match(migrationSrc, /create policy "Admins can delete jobs"/);
-  assert.match(migrationSrc, /create or replace function public\.preview_old_jobs_delete/);
-  assert.match(migrationSrc, /create or replace function public\.delete_old_jobs/);
-  assert.match(migrationSrc, /security invoker/);
-  assert.match(migrationSrc, /public\.is_admin\(\(select auth\.uid\(\)\)\)/);
-  assert.match(migrationSrc, /revoke all on function public\.delete_old_jobs\(integer, text\) from public/);
-  assert.match(migrationSrc, /grant execute on function public\.delete_old_jobs\(integer, text\) to authenticated/);
+  assert.match(protectMigrationSrc, /create or replace function public\.preview_old_jobs_delete/);
+  assert.match(protectMigrationSrc, /create or replace function public\.delete_old_jobs/);
+  assert.match(protectMigrationSrc, /matches_admin_job_scope\('external'/);
+  assert.match(protectMigrationSrc, /Admin-posted and employer-posted jobs are protected from bulk deletion/);
+  assert.match(protectMigrationSrc, /security invoker/);
+  assert.match(protectMigrationSrc, /public\.is_admin\(\(select auth\.uid\(\)\)\)/);
+  assert.match(protectMigrationSrc, /revoke all on function public\.delete_old_jobs\(integer, text\) from public/);
+  assert.match(protectMigrationSrc, /grant execute on function public\.delete_old_jobs\(integer, text\) to authenticated/);
 });
 
 test('DeleteOldJobsModal uses native accessible dialog and is wired into admin job pages', () => {
@@ -119,11 +126,12 @@ test('DeleteOldJobsModal uses native accessible dialog and is wired into admin j
   assert.match(modalSrc, /dialog\.showModal\(\)/);
   assert.match(modalSrc, /autoFocus/);
   assert.doesNotMatch(modalSrc, /role="dialog"|aria-modal/);
-  assert.match(modalSrc, /previewOldJobsDelete/);
-  assert.match(modalSrc, /deleteOldJobs/);
+  assert.match(modalSrc, /previewOldJobsDelete\(\{ olderThanDays, scope: 'external' \}\)/);
+  assert.match(modalSrc, /deleteOldJobs\(\{ olderThanDays, scope: 'external' \}\)/);
+  assert.match(modalSrc, /Protected: Jobs posted by Admin or Employers/);
 
-  assert.match(adminJobsPageSrc, /Delete old jobs \(90d\+\)/);
+  assert.match(adminJobsPageSrc, /Delete old external jobs \(90d\+\)/);
   assert.match(adminJobsPageSrc, /<DeleteOldJobsModal/);
-  assert.match(externalFetchPageSrc, /Delete old jobs \(90d\+\)/);
+  assert.match(externalFetchPageSrc, /Delete old external jobs \(90d\+\)/);
   assert.match(externalFetchPageSrc, /<DeleteOldJobsModal/);
 });

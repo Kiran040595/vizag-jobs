@@ -1522,24 +1522,29 @@ export const updateAdminJobGroupLink = async (jobId, groupLink) => {
   return data;
 };
 
-const normalizeOldJobsPreview = (data, olderThanDays, scope) => ({
-  olderThanDays: Number(data?.older_than_days ?? olderThanDays),
-  scope: String(data?.scope || scope || 'all'),
-  cutoffAt: data?.cutoff_at || null,
-  totalCount: Number(data?.total_count ?? 0),
-  adminCount: Number(data?.admin_count ?? 0),
-  employerCount: Number(data?.employer_count ?? 0),
-  externalCount: Number(data?.external_count ?? 0),
-  publishedCount: Number(data?.published_count ?? 0),
-  archivedCount: Number(data?.archived_count ?? 0),
-  draftPendingCount: Number(data?.draft_pending_count ?? 0),
-  applicationsCount: Number(data?.applications_count ?? 0),
-  questionsCount: Number(data?.questions_count ?? 0),
-});
+const normalizeOldJobsPreview = (data, olderThanDays, scope) => {
+  const adminCount = Number(data?.admin_count ?? 0);
+  const employerCount = Number(data?.employer_count ?? 0);
+  return {
+    olderThanDays: Number(data?.older_than_days ?? olderThanDays),
+    scope: String(data?.scope || scope || 'external'),
+    cutoffAt: data?.cutoff_at || null,
+    totalCount: Number(data?.total_count ?? 0),
+    adminCount,
+    employerCount,
+    protectedCount: Number(data?.protected_count ?? adminCount + employerCount),
+    externalCount: Number(data?.external_count ?? 0),
+    publishedCount: Number(data?.published_count ?? 0),
+    archivedCount: Number(data?.archived_count ?? 0),
+    draftPendingCount: Number(data?.draft_pending_count ?? 0),
+    applicationsCount: Number(data?.applications_count ?? 0),
+    questionsCount: Number(data?.questions_count ?? 0),
+  };
+};
 
 export const previewOldJobsDelete = async ({
   olderThanDays = ADMIN_DELETE_OLD_JOBS_AFTER_DAYS,
-  scope = 'all',
+  scope = 'external',
 } = {}) => {
   if (!supabase) {
     throw new Error('Supabase is not configured.');
@@ -1560,7 +1565,7 @@ export const previewOldJobsDelete = async ({
 
 export const deleteOldJobs = async ({
   olderThanDays = ADMIN_DELETE_OLD_JOBS_AFTER_DAYS,
-  scope = 'all',
+  scope = 'external',
 } = {}) => {
   if (!supabase) {
     throw new Error('Supabase is not configured.');
@@ -1580,7 +1585,7 @@ export const deleteOldJobs = async ({
   return {
     deletedCount: Number(data?.deleted_count ?? 0),
     olderThanDays: Number(data?.older_than_days ?? days),
-    scope: String(data?.scope || scope || 'all'),
+    scope: String(data?.scope || scope || 'external'),
     cutoffAt: data?.cutoff_at || null,
   };
 };
