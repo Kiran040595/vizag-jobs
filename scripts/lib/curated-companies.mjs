@@ -14,6 +14,18 @@ export const CURATED_COMPANIES = {
     category: 'Healthcare',
     is_active_for_scrape: true,
   },
+  'Kekule Pharma Limited': {
+    website: 'https://www.kekulepharma.com',
+    careers_url: 'https://www.kekulepharma.com/opportunities/',
+    category: 'Healthcare',
+    is_active_for_scrape: true,
+  },
+  'Cadila Pharmaceuticals': {
+    website: 'https://cadilapharma.com',
+    careers_url: 'https://careers.cadilapharma.com/in/en/',
+    category: 'Healthcare',
+    is_active_for_scrape: false,
+  },
   // IT & Tech
   'Inventrax': {
     website: 'https://www.inventrax.com',

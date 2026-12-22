@@ -321,6 +321,16 @@ export const KNOWN_COMPANY_DEFAULTS = {
     careers_url: 'https://www.aurobindo.com/careers',
     category: 'Healthcare',
   },
+  'Kekule Pharma Limited': {
+    website: 'https://www.kekulepharma.com',
+    careers_url: 'https://www.kekulepharma.com/opportunities/',
+    category: 'Healthcare',
+  },
+  'Cadila Pharmaceuticals': {
+    website: 'https://cadilapharma.com',
+    careers_url: 'https://careers.cadilapharma.com/in/en/',
+    category: 'Healthcare',
+  },
   'Amneal Pharmaceuticals': {
     website: 'https://www.amneal.com',
     careers_url: 'https://amneal.com/careers/',
