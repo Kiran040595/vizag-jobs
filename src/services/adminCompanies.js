@@ -311,6 +311,16 @@ export const KNOWN_COMPANY_DEFAULTS = {
     careers_url: 'https://www.heterohealthcare.com/careers',
     category: 'Healthcare',
   },
+  'Hetero Pharmaceuticals': {
+    website: 'https://www.hetero.com',
+    careers_url: 'https://www.hetero.com/life-at-hetero',
+    category: 'Healthcare',
+  },
+  'Aurobindo Pharma': {
+    website: 'https://www.aurobindo.com',
+    careers_url: 'https://www.aurobindo.com/careers',
+    category: 'Healthcare',
+  },
   'Amneal Pharmaceuticals': {
     website: 'https://www.amneal.com',
     careers_url: 'https://amneal.com/careers/',

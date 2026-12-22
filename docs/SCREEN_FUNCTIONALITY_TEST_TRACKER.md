@@ -1,5 +1,12 @@
 # Screen, functionality and mobile UI tracker
 
+## QA-2026-12-22-Pharma-Career-URL-Fixes
+
+- Scope: Aurobindo Pharma and Hetero Pharmaceuticals career directory URLs (`scripts/enriched-companies.json`, `scripts/lib/curated-companies.mjs`, `src/services/adminCompanies.js`).
+- Changes delivered: Replaced both invalid `lnkd.in/careers` placeholders with verified official company pages. Aurobindo uses `https://www.aurobindo.com/careers`; Hetero uses `https://www.hetero.com/life-at-hetero`, which links to Hetero's current opportunities portal. Existing scrape-active flags were preserved.
+- Verification: Official company pages were checked live on 2026-12-22. Updated the two exact `public.companies` rows in the linked Supabase project and queried them back to confirm the canonical values. `node --test tests/e2e-companies-directory.test.mjs` passed all 14 assertions, `scripts/enriched-companies.json` parsed successfully, and `git diff --check` passed. ESLint reported 0 errors in `src/services/adminCompanies.js`; `scripts/lib/curated-companies.mjs` is ignored by the configured lint rules.
+- Functional E2E: Not applicable to this data-only update. Mobile UI: Not applicable.
+
 ## QA-2026-12-16-Admin-Delete-Old-Jobs-90d
 
 - Scope: S031 `/admin/jobs`, S032 `/admin/admin-jobs`, S033 `/admin/fetch` (`src/lib/jobRetention.js`, `src/services/adminJobs.js`, `src/components/admin/DeleteOldJobsModal.jsx`, `src/pages/AdminJobsPage.jsx`, `src/pages/AdminExternalFetchPage.jsx`, `supabase/migrations/20261216155836_admin_delete_old_jobs.sql`, `supabase/migrations/20261216161602_protect_admin_employer_from_old_job_delete.sql`, `tests/admin-delete-old-jobs.test.mjs`).

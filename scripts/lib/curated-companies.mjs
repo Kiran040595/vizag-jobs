@@ -2,6 +2,18 @@
  * High-accuracy, verified corporate directory for major employers in Visakhapatnam & India.
  */
 export const CURATED_COMPANIES = {
+  'Aurobindo Pharma': {
+    website: 'https://www.aurobindo.com',
+    careers_url: 'https://www.aurobindo.com/careers',
+    category: 'Healthcare',
+    is_active_for_scrape: false,
+  },
+  'Hetero Pharmaceuticals': {
+    website: 'https://www.hetero.com',
+    careers_url: 'https://www.hetero.com/life-at-hetero',
+    category: 'Healthcare',
+    is_active_for_scrape: true,
+  },
   // IT & Tech
   'Inventrax': {
     website: 'https://www.inventrax.com',
